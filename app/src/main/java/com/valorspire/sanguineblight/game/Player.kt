@@ -50,6 +50,7 @@ class Player {
 
     // Chapter 1 vulnerability & Soul-Shaped Weapon loadout
     var isUnarmed: Boolean = true
+    var hasRustedSword: Boolean = false
     var isLimping: Boolean = true
     var equippedWeapon: SoulWeaponType? = null
     var hasOffhandShield: Boolean = false
@@ -74,6 +75,14 @@ class Player {
 
     // Combat & Parry
     var attackTimer: Float = 0f
+    var attackDuration: Float = GameConfig.ATTACK_DURATION
+    var chargingAttack: Boolean = false
+    var chargeTime: Float = 0f
+    var heavyAttack: Boolean = false
+    var dashAttack: Boolean = false
+    var guardHeld: Boolean = false
+    var riposteVisualTimer: Float = 0f
+    var knockbackVisualTimer: Float = 0f
     var attackCooldown: Float = 0f
     var comboStep: Int = 0
     var comboResetTimer: Float = 0f
@@ -111,7 +120,7 @@ class Player {
             } else {
                 (20f + (bladeLevel - 1) * 7f) * (equippedWeapon?.damageMult ?: 1f)
             }
-            return base
+            return if (hasRustedSword) base * 0.72f else base
         }
 
     val currentWeaponCooldown: Float
@@ -150,10 +159,17 @@ class Player {
         }
 
     val isGuarding: Boolean
-        get() = parryTimer > 0f
+        get() = parryTimer > 0f || guardHeld
 
     val selectedArt: SanguineArt?
         get() = if (unlockedArts.isEmpty()) null else unlockedArts[selectedArtIndex % unlockedArts.size]
+
+    fun equipRustedSword() {
+        hasRustedSword = true
+        equippedWeapon = SoulWeaponType.SWORD
+        isUnarmed = false
+        hasOffhandShield = false
+    }
 
     fun shapeSoulIntoWeapon(weapon: SoulWeaponType) {
         if (weapon.isShield) {
@@ -166,6 +182,7 @@ class Player {
             }
             return
         }
+        hasRustedSword = false
         equippedWeapon = weapon
         isUnarmed = false
         if (!weapon.isOneHanded) {
@@ -175,6 +192,7 @@ class Player {
 
     fun weaponLabel(): String {
         if (isUnarmed || equippedWeapon == null) return "UNARMED (FISTS)"
+        if (hasRustedSword) return "RUSTED SWORD"
         val wName = equippedWeapon!!.displayName.uppercase()
         return if (activeShieldBonus) "$wName + SHIELD" else wName
     }
@@ -215,6 +233,15 @@ class Player {
         crouching = false
         idleVisualTime = 0f
         attackTimer = 0f
+        attackDuration = GameConfig.ATTACK_DURATION
+        chargingAttack = false
+        chargeTime = 0f
+        heavyAttack = false
+        dashAttack = false
+        guardHeld = false
+        riposteVisualTimer = 0f
+        knockbackVisualTimer = 0f
+        parryTimer = 0f
         artTimer = 0f
         activeArt = null
         healTimer = 0f
