@@ -73,9 +73,16 @@ class PixelSpriteAtlas(private val context: Context) {
      * by the existing simulation timer so sprite counts never extend gameplay.
      */
     fun playerFrame(loadout: String, state: String, elapsed: Float, fps: Float,
-                    loop: Boolean, progress: Float? = null): PlayerFrame? {
-        val clip = findClip("player/$loadout/$state", fps, loop)
-            ?: findClip("player/shared/$state", fps, loop) ?: return null
+                    loop: Boolean, progress: Float? = null,
+                    allowShared: Boolean = true): PlayerFrame? {
+        val exact = findClip("player/$loadout/$state", fps, loop)
+        // A generic body clip must not carry a baked weapon or shield.
+        val sharedKey = if (loadout.contains("/damage_"))
+            "shared/" + loadout.substringAfter('/') else "shared"
+        val shared = if (allowShared && exact == null)
+            findClip("player/$sharedKey/$state", fps, loop)
+                ?.takeUnless { it.equipmentBaked || it.shieldBaked } else null
+        val clip = exact ?: shared ?: return null
         return sampleClip(clip, elapsed, progress, 76f)
     }
 
