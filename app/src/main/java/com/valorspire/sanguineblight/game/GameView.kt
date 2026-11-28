@@ -102,11 +102,14 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 }
             }
 
-            val elapsedMs = (System.nanoTime() - nowNs) / 1_000_000L
-            val sleepMs = (16L - elapsedMs).coerceAtLeast(1L)
-            try {
-                Thread.sleep(sleepMs)
-            } catch (_: InterruptedException) {
+            // Nanosecond frame pacing: target 60 presented frames per second.
+            // Simulation remains fixed at 60Hz, even when rendering overruns.
+            val remainingNs = 16_666_667L - (System.nanoTime() - nowNs)
+            if (remainingNs > 0L) {
+                try {
+                    Thread.sleep(remainingNs / 1_000_000L, (remainingNs % 1_000_000L).toInt())
+                } catch (_: InterruptedException) {
+                }
             }
         }
     }
