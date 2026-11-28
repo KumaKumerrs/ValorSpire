@@ -456,18 +456,99 @@ class GameRenderer(context: Context) {
      * (long flowing white hair, torn white gothic dress, silver tiara, crimson wrist veins),
      * plus whichever of the 14 Soul Weapons (+ optional Off-Hand Shield) she shaped!
      */
+    private var lastPlayer: Player? = null
+    private var playerClipKey = ""
+    private var playerClipStart = 0f
+    private var playerLastAnimTime = -1f
+    private var playerLastAttackTimer = 0f
+    private var playerLastDashTimer = 0f
+    private var playerLastParryTimer = 0f
+
+    private fun drawPlayerFrame(canvas: Canvas, frame: PixelSpriteAtlas.PlayerFrame,
+                                player: Player, filter: LightingColorFilter?) {
+        val bmp = frame.bitmap
+        val scale = frame.scale
+        pixelPaint.colorFilter = filter
+        canvas.save()
+        canvas.translate(player.centerX, player.y + player.h + 2f)
+        canvas.scale(if (player.facing < 0) -1f else 1f, 1f)
+        spriteDst.set(-frame.anchorX * scale, -frame.anchorY * scale,
+            (bmp.width - frame.anchorX) * scale, (bmp.height - frame.anchorY) * scale)
+        canvas.drawBitmap(bmp, null, spriteDst, pixelPaint)
+        canvas.restore()
+        pixelPaint.colorFilter = null
+    }
+
     private fun renderPlayer(canvas: Canvas, world: GameWorld) {
         val p = world.player
         val limpBob = if (p.isLimping && abs(p.vx) > 15f) abs(sin(p.animTime * 8.0)).toFloat() * 4f else 0f
 
-        val sprite = when {
-            p.attackTimer > 0f -> sprites.seraphinaAttack
-            p.isGuarding -> sprites.seraphinaParry
-            p.dashTimer > 0f -> sprites.seraphinaDash
-            !p.onGround -> sprites.seraphinaJump
-            p.isLimping -> sprites.seraphinaLimp[((p.animTime * 4f).toInt()) % sprites.seraphinaLimp.size]
-            abs(p.vx) > 35f -> sprites.seraphinaRun[((p.animTime * 10f).toInt()) % sprites.seraphinaRun.size]
-            else -> sprites.seraphinaIdle[((p.animTime * 4f).toInt()) % sprites.seraphinaIdle.size]
+        val moving = abs(p.vx) > 35f
+        val lowHp = p.hp < p.maxHp * 0.35f
+        val loadout = if (p.isUnarmed || p.equippedWeapon == null) "unarmed"
+            else p.equippedWeapon!!.name.lowercase(java.util.Locale.ROOT)
+        val state = when {
+            p.hurtFlashTimer > 0f -> "hurt"
+            p.dashTimer > 0f -> "dash"
+            p.attackTimer > 0f -> when (p.attackDir) {
+                AttackDirection.UP -> "attack_up"
+                AttackDirection.DOWN_POGO -> "attack_down"
+                else -> "attack_" + p.comboStep.coerceIn(1, 3)
+            }
+            p.isGuarding -> "parry"
+            p.healTimer > 0f -> "heal"
+            !p.onGround && p.onWallDir != 0 -> "wall"
+            !p.onGround && p.vy < 0f -> "jump"
+            !p.onGround -> "fall"
+            p.isLimping && moving -> "limp"
+            p.isLimping -> "weak_idle"
+            lowHp && !moving -> "low_hp_idle"
+            moving -> "run"
+            else -> "idle"
+        }
+        val key = "$loadout/$state"
+        // Restart action-local playback on transitions and repeated activations.
+        if (lastPlayer !== p || key != playerClipKey || p.animTime < playerLastAnimTime ||
+            p.attackTimer > playerLastAttackTimer + 0.001f ||
+            p.dashTimer > playerLastDashTimer + 0.001f ||
+            p.parryTimer > playerLastParryTimer + 0.001f) {
+            playerClipStart = p.animTime
+            playerClipKey = key
+        }
+        lastPlayer = p
+        playerLastAnimTime = p.animTime
+        playerLastAttackTimer = p.attackTimer
+        playerLastDashTimer = p.dashTimer
+        playerLastParryTimer = p.parryTimer
+        val elapsed = (p.animTime - playerClipStart).coerceAtLeast(0f)
+        val looping = state in listOf("idle", "weak_idle", "low_hp_idle", "run", "limp", "fall", "wall")
+        val fps = when (state) {
+            "idle", "weak_idle", "low_hp_idle", "limp" -> 24f
+            "run", "fall", "wall", "jump" -> 30f
+            else -> 60f
+        }
+        // Action progress follows existing simulation durations. No extra input lock.
+        val progress = when {
+            state.startsWith("attack_") -> 1f - p.attackTimer / GameConfig.ATTACK_DURATION
+            state == "dash" -> 1f - p.dashTimer / GameConfig.DASH_DURATION
+            state == "parry" -> 1f - p.parryTimer / GameConfig.PARRY_GUARD_WINDOW
+            state == "hurt" -> 1f - p.hurtFlashTimer / 0.25f
+            state == "heal" -> 1f - p.healTimer / GameConfig.HEAL_DURATION
+            else -> null
+        }
+        val imported = sprites.playerFrame(loadout, state, elapsed, fps, looping, progress)
+        val frame = imported ?: run {
+            // Preserve the existing artwork as a fallback without fabricating extra frames.
+            val legacy = when {
+                state.startsWith("attack_") -> sprites.seraphinaAttack
+                state == "parry" -> sprites.seraphinaParry
+                state == "dash" -> sprites.seraphinaDash
+                !p.onGround -> sprites.seraphinaJump
+                state == "limp" -> sprites.seraphinaLimp[(elapsed * 4f).toInt() % sprites.seraphinaLimp.size]
+                state == "run" -> sprites.seraphinaRun[(elapsed * 10f).toInt() % sprites.seraphinaRun.size]
+                else -> sprites.seraphinaIdle[(elapsed * 4f).toInt() % sprites.seraphinaIdle.size]
+            }
+            sprites.legacyPlayerFrame(legacy)
         }
 
         // 4-Stage Dress Degradation visual tint (Heavy damage < 35% HP stains crimson!)
@@ -476,27 +557,15 @@ class GameRenderer(context: Context) {
             p.hp < p.maxHp * 0.35f -> dressHeavyFilter
             else -> null
         }
-        val aspect = sprite.width.toFloat() / sprite.height.coerceAtLeast(1).toFloat()
-        val drawH = 76f
-        val drawW = (drawH * aspect).coerceIn(54f, 138f)
-        drawPixelSprite(
-            canvas = canvas,
-            bmp = sprite,
-            centerX = p.centerX,
-            bottomY = p.y + p.h + 2f,
-            drawW = drawW,
-            drawH = drawH,
-            facing = p.facing,
-            colorFilter = filter
-        )
+        drawPlayerFrame(canvas, frame, p, filter)
 
         // Equipped Soul-Shaped Weapon visual
-        if (!p.isUnarmed && p.equippedWeapon != null) {
+        if (!frame.equipmentBaked && !p.isUnarmed && p.equippedWeapon != null) {
             renderEquippedSoulWeapon(canvas, p, p.equippedWeapon!!, limpBob)
         }
 
         // 5. Off-Hand Soul Shield when combined with any 1H weapon!
-        if (p.activeShieldBonus) {
+        if (!frame.shieldBaked && p.activeShieldBonus) {
             val sx = p.centerX + p.facing * 16f
             val sy = p.centerY + 2f + limpBob
             paint.color = Color.argb(210, 42, 34, 52)
@@ -520,7 +589,7 @@ class GameRenderer(context: Context) {
         }
 
         // Attack slash / fist burst
-        p.getAttackHitbox()?.let { box ->
+        if (!frame.effectsBaked) p.getAttackHitbox()?.let { box ->
             if (p.isUnarmed || p.equippedWeapon == SoulWeaponType.FIST_WEAPON) {
                 paint.color = Color.argb(150, 255, 225, 210)
                 canvas.drawCircle(box.centerX(), box.centerY(), 20f, paint)
