@@ -1,5 +1,7 @@
 package com.valorspire.sanguineblight.game
 
+import kotlin.math.abs
+
 import android.content.Context
 import android.graphics.Color
 import android.graphics.RectF
