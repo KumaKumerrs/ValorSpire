@@ -26,6 +26,9 @@ class InputState {
 
     var jumpPressed: Boolean = false
     var attackPressed: Boolean = false
+    var attackHeld: Boolean = false
+    var attackReleased: Boolean = false
+    var parryHeld: Boolean = false
     var dashPressed: Boolean = false
     var parryPressed: Boolean = false
     var skillPressed: Boolean = false
@@ -42,6 +45,8 @@ class InputState {
     private var keyUp = false
     private var keyDown = false
     private var keyJump = false
+    private var keyAttack = false
+    private var keyParry = false
 
     val btnLeft = VirtualButton("LEFT", "<", 112f, 595f, 62f)
     val btnRight = VirtualButton("RIGHT", ">", 268f, 595f, 62f)
@@ -103,6 +108,7 @@ class InputState {
 
         val pointerCount = event.pointerCount
         for (i in 0 until pointerCount) {
+            if (action == MotionEvent.ACTION_CANCEL) break
             if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP || action == MotionEvent.ACTION_CANCEL)
                 && i == actionIndex
             ) {
@@ -138,6 +144,7 @@ class InputState {
         detectEdge(btnPause) { pausePressed = true }
 
         syncContinuous()
+        if (action == MotionEvent.ACTION_CANCEL) attackReleased = false
     }
 
     private fun detectEdge(btn: VirtualButton, onPress: () -> Unit) {
@@ -158,9 +165,15 @@ class InputState {
                 if (!keyJump) jumpPressed = true
                 keyJump = true
             }
-            KeyEvent.KEYCODE_J -> attackPressed = true
+            KeyEvent.KEYCODE_J -> {
+                if (!keyAttack) attackPressed = true
+                keyAttack = true
+            }
             KeyEvent.KEYCODE_L, KeyEvent.KEYCODE_SHIFT_LEFT -> dashPressed = true
-            KeyEvent.KEYCODE_U -> parryPressed = true
+            KeyEvent.KEYCODE_U -> {
+                if (!keyParry) parryPressed = true
+                keyParry = true
+            }
             KeyEvent.KEYCODE_I -> skillPressed = true
             KeyEvent.KEYCODE_Q -> switchSkillPressed = true
             KeyEvent.KEYCODE_H -> healPressed = true
@@ -182,6 +195,8 @@ class InputState {
             KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_DPAD_UP -> keyUp = false
             KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_DPAD_DOWN -> keyDown = false
             KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_K -> keyJump = false
+            KeyEvent.KEYCODE_J -> keyAttack = false
+            KeyEvent.KEYCODE_U -> keyParry = false
             else -> return false
         }
         syncContinuous()
@@ -199,11 +214,16 @@ class InputState {
         aimUp = btnUp.pressed || keyUp
         aimDown = btnDown.pressed || keyDown
         jumpHeld = btnJump.pressed || keyJump
+        val nextAttack = btnAttack.pressed || keyAttack
+        if (attackHeld && !nextAttack) attackReleased = true
+        attackHeld = nextAttack
+        parryHeld = btnParry.pressed || keyParry
     }
 
     fun clearEdges() {
         jumpPressed = false
         attackPressed = false
+        attackReleased = false
         dashPressed = false
         parryPressed = false
         skillPressed = false
