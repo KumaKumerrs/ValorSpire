@@ -113,6 +113,34 @@ class PixelSpriteAtlas(private val context: Context) {
 
     data class EquipmentArt(val bitmap: Bitmap, val anchorX: Float, val anchorY: Float, val scale: Float)
     private val equipmentCache = HashMap<String, EquipmentArt?>()
+    private val approvedArsenal by lazy { loadAsset("sprites/equipment/approved_arsenal.png") }
+    private val arsenalKeys = listOf("sword", "twin_sword", "greatsword", "dagger",
+        "axe", "hammer", "staff", "whip", "halberd", "lance", "mace", "shield")
+
+    private fun arsenalArt(key: String): EquipmentArt? {
+        val index = arsenalKeys.indexOf(key)
+        val atlas = approvedArsenal ?: return null
+        if (index < 0 || atlas.width != 160 || atlas.height != 120) return null
+        val flip = android.graphics.Matrix()
+        if (key == "greatsword") flip.setScale(-1f, 1f)
+        val bmp = Bitmap.createBitmap(atlas, index % 4 * 40, index / 4 * 40,
+            40, 40, flip, false)
+        val grip = when (key) {
+            "shield" -> 20f
+            "sword", "twin_sword", "greatsword", "dagger" -> 11f
+            "whip" -> 7f
+            else -> 10f
+        }
+        val scale = when (key) {
+            "dagger" -> 0.70f
+            "sword", "twin_sword", "mace" -> 1.05f
+            "greatsword", "halberd", "lance", "staff" -> 1.65f
+            "hammer", "axe", "whip" -> 1.35f
+            "shield" -> 1.0f
+            else -> 1f
+        }
+        return EquipmentArt(bmp, grip, 20f, scale)
+    }
 
     // Optional isolated equipment artwork. Never use a reference-board image as a sprite.
     fun equipmentArt(key: String): EquipmentArt? {
@@ -128,8 +156,9 @@ class PixelSpriteAtlas(private val context: Context) {
                 meta.optDouble("anchorY", bmp.height * 0.5).toFloat().coerceIn(0f, bmp.height.toFloat()),
                 meta.optDouble("scale", 1.0).toFloat().coerceIn(0.05f, 8f))
         }
-        equipmentCache[key] = art
-        return art
+        val resolved = art ?: arsenalArt(key)
+        equipmentCache[key] = resolved
+        return resolved
     }
 
     // Environment Backdrops & Character Portrait
