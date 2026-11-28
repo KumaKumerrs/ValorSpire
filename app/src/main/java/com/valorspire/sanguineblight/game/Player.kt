@@ -66,6 +66,11 @@ class Player {
     var invulnTimer: Float = 0f
     var hurtFlashTimer: Float = 0f
     var wallJumpLockTimer: Float = 0f
+    // Visual state timers, independent of collision and game simulation.
+    var jumpVisual: String = "jump"
+    var landingVisualTimer: Float = 0f
+    var crouching: Boolean = false
+    var idleVisualTime: Float = 0f
 
     // Combat & Parry
     var attackTimer: Float = 0f
@@ -205,6 +210,10 @@ class Player {
         vx = 0f
         vy = 0f
         dashTimer = 0f
+        jumpVisual = "jump"
+        landingVisualTimer = 0f
+        crouching = false
+        idleVisualTime = 0f
         attackTimer = 0f
         artTimer = 0f
         activeArt = null
