@@ -17,6 +17,84 @@ class PixelSpriteAtlas(private val context: Context) {
     fun playerPlacement(bitmap: Bitmap): Placement =
         placements[bitmap] ?: Placement(bitmap.width * 0.5f, bitmap.height.toFloat())
 
+    // High-frame-count clips are discovered once and decoded on demand.
+    // The 32 MiB cache prevents loading every weapon's HD sequence into RAM.
+    data class PlayerFrame(
+        val bitmap: Bitmap, val anchorX: Float, val anchorY: Float,
+        val scale: Float, val equipmentBaked: Boolean = false,
+        val shieldBaked: Boolean = false, val effectsBaked: Boolean = false
+    )
+
+    private data class Clip(
+        val paths: List<String>, val fps: Float, val loop: Boolean,
+        val anchorX: Float, val anchorY: Float, val bodyHeight: Float,
+        val equipmentBaked: Boolean, val shieldBaked: Boolean, val effectsBaked: Boolean
+    )
+
+    private val clips = HashMap<String, Clip?>()
+    private val frameCache = object : android.util.LruCache<String, Bitmap>(32 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+    }
+
+    private fun findClip(key: String, defaultFps: Float, loop: Boolean): Clip? {
+        if (clips.containsKey(key)) return clips[key]
+        val dir = "sprites/player/$key"
+        val clip = try {
+            val names = (context.assets.list(dir) ?: emptyArray<String>())
+                .filter { it.matches(Regex("frame_[0-9]+[.]png")) }
+                .sortedBy { it.substringAfter("frame_").substringBefore(".png").toIntOrNull() ?: Int.MAX_VALUE }
+            if (names.isEmpty()) null else {
+                val meta = try {
+                    context.assets.open("$dir/clip.json").bufferedReader().use {
+                        org.json.JSONObject(it.readText())
+                    }
+                } catch (_: Exception) { org.json.JSONObject() }
+                Clip(names.map { "$dir/$it" },
+                    meta.optDouble("fps", defaultFps.toDouble()).toFloat().coerceIn(24f, 60f),
+                    meta.optBoolean("loop", loop),
+                    meta.optDouble("anchorX", -1.0).toFloat(),
+                    meta.optDouble("anchorY", -1.0).toFloat(),
+                    meta.optDouble("bodyHeight", -1.0).toFloat(),
+                    meta.optBoolean("equipmentBaked", false),
+                    meta.optBoolean("shieldBaked", false),
+                    meta.optBoolean("effectsBaked", false))
+            }
+        } catch (_: Exception) { null }
+        clips[key] = clip
+        return clip
+    }
+
+    /**
+     * elapsed is state-local time. For timer-bound actions, progress is normalized
+     * by the existing simulation timer so sprite counts never extend gameplay.
+     */
+    fun playerFrame(loadout: String, state: String, elapsed: Float, fps: Float,
+                    loop: Boolean, progress: Float? = null): PlayerFrame? {
+        val clip = findClip("$loadout/$state", fps, loop)
+            ?: findClip("shared/$state", fps, loop) ?: return null
+        val count = clip.paths.size
+        val index = if (progress != null) {
+            (progress.coerceIn(0f, 1f) * count).toInt().coerceIn(0, count - 1)
+        } else {
+            val frame = (elapsed.coerceAtLeast(0f) * clip.fps).toInt()
+            if (clip.loop) frame % count else frame.coerceIn(0, count - 1)
+        }
+        val path = clip.paths[index]
+        val bmp = frameCache.get(path) ?: loadAsset(path)?.also { frameCache.put(path, it) } ?: return null
+        val ax = if (clip.anchorX >= 0f) clip.anchorX else bmp.width * 0.5f
+        val ay = if (clip.anchorY >= 0f) clip.anchorY else bmp.height * 0.875f
+        val bodyHeight = if (clip.bodyHeight > 0f) clip.bodyHeight else bmp.height * 0.60f
+        return PlayerFrame(bmp, ax, ay, 76f / bodyHeight,
+            clip.equipmentBaked, clip.shieldBaked, clip.effectsBaked)
+    }
+
+    fun legacyPlayerFrame(bitmap: Bitmap): PlayerFrame {
+        val anchor = playerPlacement(bitmap)
+        // All existing player crops originate from roughly the same source scale.
+        // Keep the scale constant even when a pose is crouched or contains VFX.
+        return PlayerFrame(bitmap, anchor.anchorX, anchor.anchorY, 76f / 70f)
+    }
+
     // Environment Backdrops & Character Portrait
     val titleBg: Bitmap? = loadAsset("env/title_bg.jpg")
     val ch1ReliquaryBg: Bitmap? = loadAsset("env/ch1_reliquary_bg.jpg")
