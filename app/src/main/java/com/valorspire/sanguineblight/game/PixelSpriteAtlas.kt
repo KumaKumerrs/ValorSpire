@@ -26,7 +26,7 @@ class PixelSpriteAtlas(private val context: Context) {
     )
 
     private data class Clip(
-        val paths: List<String>, val fps: Float, val loop: Boolean,
+        val paths: List<String>, val fps: Float, val loop: Boolean, val holdFrames: Int,
         val anchorX: Float, val anchorY: Float, val bodyHeight: Float,
         val equipmentBaked: Boolean, val shieldBaked: Boolean, val effectsBaked: Boolean
     )
@@ -52,6 +52,7 @@ class PixelSpriteAtlas(private val context: Context) {
                 Clip(names.map { "$dir/$it" },
                     meta.optDouble("fps", defaultFps.toDouble()).toFloat().coerceIn(24f, 60f),
                     meta.optBoolean("loop", loop),
+                    meta.optInt("holdFrames", 1).coerceIn(1, 60),
                     meta.optDouble("anchorX", -1.0).toFloat(),
                     meta.optDouble("anchorY", -1.0).toFloat(),
                     meta.optDouble("bodyHeight", -1.0).toFloat(),
@@ -88,7 +89,7 @@ class PixelSpriteAtlas(private val context: Context) {
         val index = if (progress != null) {
             (progress.coerceIn(0f, 1f) * count).toInt().coerceIn(0, count - 1)
         } else {
-            val frame = (elapsed.coerceAtLeast(0f) * clip.fps).toInt()
+            val frame = (elapsed.coerceAtLeast(0f) * clip.fps).toInt() / clip.holdFrames
             if (clip.loop) frame % count else frame.coerceIn(0, count - 1)
         }
         val path = clip.paths[index]
