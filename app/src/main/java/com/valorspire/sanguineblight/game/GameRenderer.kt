@@ -487,18 +487,33 @@ class GameRenderer(context: Context) {
 
         val moving = abs(p.vx) > 35f
         val lowHp = p.hp < p.maxHp * 0.35f
-        val loadout = if (p.isUnarmed || p.equippedWeapon == null) "unarmed"
-            else p.equippedWeapon!!.name.lowercase(java.util.Locale.ROOT)
+        val loadout = when {
+            p.hasRustedSword -> "rusted_sword"
+            p.isUnarmed || p.equippedWeapon == null -> "unarmed"
+            else -> p.equippedWeapon!!.name.lowercase(java.util.Locale.ROOT)
+        }
+        val damageStage = when {
+            p.hp < p.maxHp * 0.25f -> 3
+            p.hp < p.maxHp * 0.50f -> 2
+            p.hp < p.maxHp * 0.75f -> 1
+            else -> 0
+        }
         val state = when {
+            p.knockbackVisualTimer > 0f -> "knockback"
             p.hurtFlashTimer > 0f -> "hurt"
+            p.riposteVisualTimer > 0f -> "riposte"
             p.dashTimer > 0f -> "dash"
+            p.attackTimer > 0f && p.heavyAttack -> "attack_heavy"
+            p.attackTimer > 0f && p.dashAttack -> "attack_dash"
             p.attackTimer > 0f -> when (p.attackDir) {
                 AttackDirection.UP -> "attack_up"
                 AttackDirection.DOWN_POGO -> "attack_down"
                 else -> "attack_" + p.comboStep.coerceIn(1, 3)
             }
             p.parrySuccessFlash > 0f -> "parry_success"
-            p.isGuarding -> "parry"
+            p.parryTimer > 0f -> "parry"
+            p.guardHeld -> "block"
+            p.chargingAttack && p.chargeTime >= 0.10f -> "charge"
             p.healTimer > 0f -> "heal"
             !p.onGround && p.wallJumpLockTimer > 0f -> "wall_jump"
             !p.onGround && p.onWallDir != 0 && p.vy >= 0f -> "wall"
@@ -515,7 +530,7 @@ class GameRenderer(context: Context) {
             p.idleVisualTime in 6f..8f -> "cute_idle"
             else -> "idle"
         }
-        val key = "$loadout/$state"
+        val key = "$loadout/$state/$damageStage"
         // Restart action-local playback on transitions and repeated activations.
         if (lastPlayer !== p || key != playerClipKey || p.animTime < playerLastAnimTime ||
             p.attackTimer > playerLastAttackTimer + 0.001f ||
@@ -530,7 +545,7 @@ class GameRenderer(context: Context) {
         playerLastDashTimer = p.dashTimer
         playerLastParryTimer = p.parryTimer
         val elapsed = (p.animTime - playerClipStart).coerceAtLeast(0f)
-        val looping = state in setOf("idle", "weak_idle", "low_hp_idle", "run", "walk", "limp", "fall", "wall", "crouch_walk")
+        val looping = state in setOf("idle", "weak_idle", "low_hp_idle", "run", "walk", "limp", "fall", "wall", "crouch_walk", "block", "charge")
         val fps = when (state) {
             "idle", "weak_idle", "low_hp_idle", "limp" -> 24f
             "run", "walk", "fall", "wall", "jump", "crouch", "crouch_walk", "cute_idle" -> 30f
@@ -538,7 +553,9 @@ class GameRenderer(context: Context) {
         }
         // Action progress follows existing simulation durations. No extra input lock.
         val progress = when {
-            state.startsWith("attack_") -> 1f - p.attackTimer / GameConfig.ATTACK_DURATION
+            state.startsWith("attack_") -> 1f - p.attackTimer / p.attackDuration
+            state == "riposte" -> 1f - p.riposteVisualTimer / 0.30f
+            state == "knockback" -> 1f - p.knockbackVisualTimer / 0.32f
             state == "dash" -> 1f - p.dashTimer / GameConfig.DASH_DURATION
             state == "parry" -> 1f - p.parryTimer / GameConfig.PARRY_GUARD_WINDOW
             state == "hurt" -> 1f - p.hurtFlashTimer / 0.25f
@@ -547,19 +564,23 @@ class GameRenderer(context: Context) {
             state == "parry_success" -> 1f - p.parrySuccessFlash / 0.35f
             else -> null
         }
-        val imported = sprites.playerFrame(loadout, state, elapsed, fps, looping, progress)
+        val imported = (if (damageStage > 0) sprites.playerFrame("$loadout/damage_$damageStage", state, elapsed, fps, looping, progress) else null)
+            ?: sprites.playerFrame(loadout, state, elapsed, fps, looping, progress)
             ?: when (state) {
                 "cute_idle", "low_hp_idle", "weak_idle" -> sprites.playerFrame(loadout, "idle", elapsed, 24f, true)
                 "walk", "crouch_walk" -> sprites.playerFrame(loadout, "run", elapsed, 30f, true)
                 "wall_jump", "double_jump", "fall", "wall" -> sprites.playerFrame(loadout, "jump", elapsed, 30f, false)
-                "parry_success" -> sprites.playerFrame(loadout, "parry", elapsed, 60f, false, progress)
+                "parry_success", "block" -> sprites.playerFrame(loadout, "parry", elapsed, 60f, false, progress)
+                "knockback" -> sprites.playerFrame(loadout, "hurt", elapsed, 60f, false, progress)
+                "attack_2", "attack_3", "attack_heavy", "attack_dash", "riposte" -> sprites.playerFrame(loadout, "attack_1", elapsed, 60f, false, progress)
+                "charge" -> sprites.playerFrame(loadout, "idle", elapsed, 24f, true)
                 else -> null
             }
         val frame = imported ?: run {
             // Preserve the existing artwork as a fallback without fabricating extra frames.
             val legacy = when {
-                state.startsWith("attack_") -> sprites.seraphinaAttack
-                state == "parry" || state == "parry_success" -> sprites.seraphinaParry
+                state.startsWith("attack_") || state == "riposte" -> sprites.seraphinaAttack
+                state == "parry" || state == "parry_success" || state == "block" -> sprites.seraphinaParry
                 state == "dash" -> sprites.seraphinaDash
                 !p.onGround -> sprites.seraphinaJump
                 state == "limp" -> sprites.seraphinaLimp[(elapsed * 4f).toInt() % sprites.seraphinaLimp.size]
