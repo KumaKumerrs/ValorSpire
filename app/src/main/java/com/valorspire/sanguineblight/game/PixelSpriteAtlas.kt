@@ -22,13 +22,15 @@ class PixelSpriteAtlas(private val context: Context) {
     data class PlayerFrame(
         val bitmap: Bitmap, val anchorX: Float, val anchorY: Float,
         val scale: Float, val equipmentBaked: Boolean = false,
-        val shieldBaked: Boolean = false, val effectsBaked: Boolean = false
+        val shieldBaked: Boolean = false, val effectsBaked: Boolean = false,
+        val proceduralMotion: Boolean = false
     )
 
     private data class Clip(
         val paths: List<String>, val fps: Float, val loop: Boolean, val holdFrames: Int,
         val anchorX: Float, val anchorY: Float, val bodyHeight: Float,
-        val equipmentBaked: Boolean, val shieldBaked: Boolean, val effectsBaked: Boolean
+        val equipmentBaked: Boolean, val shieldBaked: Boolean, val effectsBaked: Boolean,
+        val proceduralMotion: Boolean
     )
 
     private val clips = HashMap<String, Clip?>()
@@ -58,7 +60,8 @@ class PixelSpriteAtlas(private val context: Context) {
                     meta.optDouble("bodyHeight", -1.0).toFloat(),
                     meta.optBoolean("equipmentBaked", false),
                     meta.optBoolean("shieldBaked", false),
-                    meta.optBoolean("effectsBaked", false))
+                    meta.optBoolean("effectsBaked", false),
+                    meta.optBoolean("proceduralMotion", false))
             }
         } catch (_: Exception) { null }
         clips[key] = clip
@@ -98,14 +101,35 @@ class PixelSpriteAtlas(private val context: Context) {
         val ay = if (clip.anchorY >= 0f) clip.anchorY else bmp.height * 0.875f
         val bodyHeight = if (clip.bodyHeight > 0f) clip.bodyHeight else bmp.height * 0.60f
         return PlayerFrame(bmp, ax, ay, height / bodyHeight,
-            clip.equipmentBaked, clip.shieldBaked, clip.effectsBaked)
+            clip.equipmentBaked, clip.shieldBaked, clip.effectsBaked, clip.proceduralMotion)
     }
 
     fun legacyPlayerFrame(bitmap: Bitmap): PlayerFrame {
         val anchor = playerPlacement(bitmap)
         // All existing player crops originate from roughly the same source scale.
         // Keep the scale constant even when a pose is crouched or contains VFX.
-        return PlayerFrame(bitmap, anchor.anchorX, anchor.anchorY, 76f / 70f)
+        return PlayerFrame(bitmap, anchor.anchorX, anchor.anchorY, 76f / 70f, proceduralMotion = true)
+    }
+
+    data class EquipmentArt(val bitmap: Bitmap, val anchorX: Float, val anchorY: Float, val scale: Float)
+    private val equipmentCache = HashMap<String, EquipmentArt?>()
+
+    // Optional isolated equipment artwork. Never use a reference-board image as a sprite.
+    fun equipmentArt(key: String): EquipmentArt? {
+        if (equipmentCache.containsKey(key)) return equipmentCache[key]
+        val art = loadAsset("sprites/equipment/$key.png")?.let { bmp ->
+            val meta = try {
+                context.assets.open("sprites/equipment/$key.json").bufferedReader().use {
+                    org.json.JSONObject(it.readText())
+                }
+            } catch (_: Exception) { org.json.JSONObject() }
+            EquipmentArt(bmp,
+                meta.optDouble("anchorX", bmp.width * 0.25).toFloat().coerceIn(0f, bmp.width.toFloat()),
+                meta.optDouble("anchorY", bmp.height * 0.5).toFloat().coerceIn(0f, bmp.height.toFloat()),
+                meta.optDouble("scale", 1.0).toFloat().coerceIn(0.05f, 8f))
+        }
+        equipmentCache[key] = art
+        return art
     }
 
     // Environment Backdrops & Character Portrait
