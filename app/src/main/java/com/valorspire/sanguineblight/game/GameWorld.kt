@@ -67,6 +67,9 @@ class GameWorld(private val context: Context) {
         sound.playSkill()
         if (currentChapterIndex == 0 && ch1Phase != Chapter1Phase.COMPLETE) {
             ch1Phase = Chapter1Phase.CUTSCENE
+            player.hasRustedSword = false
+            player.equippedWeapon = null
+            player.hasOffhandShield = false
             player.isUnarmed = true
             player.isLimping = true
             enterChapter(0, zones[0].spawnX, zones[0].spawnY, showBanner = false)
@@ -235,6 +238,9 @@ class GameWorld(private val context: Context) {
         }
 
         if (input.pausePressed) {
+            player.chargingAttack = false
+            player.chargeTime = 0f
+            player.guardHeld = false
             mode = GameMode.PAUSED
             input.clearEdges()
             return
@@ -270,6 +276,7 @@ class GameWorld(private val context: Context) {
         val weapons = SoulWeaponType.entries
         for (i in weapons.indices) {
             if (input.soulForgeWeaponRects[i].contains(tx, ty)) {
+                if (player.hasRustedSword && weapons[i].isShield) return
                 player.shapeSoulIntoWeapon(weapons[i])
                 sound.playParryClang()
                 saveProgress()
@@ -278,7 +285,7 @@ class GameWorld(private val context: Context) {
         }
 
         // Confirm & wield button
-        if (input.soulForgeConfirmRect.contains(tx, ty) && player.equippedWeapon != null) {
+        if (input.soulForgeConfirmRect.contains(tx, ty) && player.equippedWeapon != null && !player.hasRustedSword) {
             sound.playHeal()
             if (currentChapterIndex == 0 && ch1Phase == Chapter1Phase.BOSS_SOUL_DROPPED) {
                 ch1Phase = Chapter1Phase.COMPLETE
@@ -351,6 +358,7 @@ class GameWorld(private val context: Context) {
                 if (player.x <= 245f) {
                     ch1Phase = Chapter1Phase.CORNERED_BOSS_TUTORIAL
                     tutorialStep = 0
+                    player.equipRustedSword()
                     if (jailer.x > 640f) jailer.x = 640f
                     jailer.state = EnemyState.APPROACH
                     jailer.attackCooldown = 0.85f
@@ -360,12 +368,12 @@ class GameWorld(private val context: Context) {
                         DialoguePage(
                             speaker = "DEAD END — NO WAY OUT",
                             title = "FIGHT FOR YOUR LIFE",
-                            body = "Your back hits the collapsed stone seal. There is no way out—and the Ironbound Jailer blocks the doorway with his steel weapon. Clenching your bare fists, you decide to fight for your life!"
+                            body = "Your back hits the collapsed stone seal. There is no way out—and the Ironbound Jailer blocks the doorway with his steel weapon. You find a discarded rusted sword beside the sealed doorway."
                         ),
                         DialoguePage(
                             speaker = "COMBAT TUTORIAL — STORY BOSS",
                             title = "TRUE DAMAGE & BOSS SOUL",
-                            body = "Every enemy deals TRUE DAMAGE—heavy blows can kill you in ONE HIT no matter your HP! Use [DASH] to evade red slams, [PARRY] on the GOLD GLINT to shatter his posture, and [FIST] to Riposte. Slay him to claim his Boss Soul and shape your starter weapon!"
+                            body = "Every enemy deals TRUE DAMAGE—heavy blows can kill you in ONE HIT no matter your HP! Use [DASH] to evade red slams, [PARRY] on the GOLD GLINT to shatter his posture, and [ATK] for the follow-up. Slay him to claim his Boss Soul and shape your starter weapon!"
                         )
                     )
                     dialogueIndex = 0
@@ -431,6 +439,10 @@ class GameWorld(private val context: Context) {
 
     private fun updatePlayer(dt: Float) {
         val wasGrounded = player.onGround
+        player.riposteVisualTimer = (player.riposteVisualTimer - dt).coerceAtLeast(0f)
+        player.knockbackVisualTimer = (player.knockbackVisualTimer - dt).coerceAtLeast(0f)
+        player.guardHeld = input.parryHeld && !player.isLimping && player.stamina > 0f &&
+            player.dashTimer <= 0f && player.attackTimer <= 0f && player.healTimer <= 0f
         player.landingVisualTimer = (player.landingVisualTimer - dt).coerceAtLeast(0f)
         if (player.dashCooldown > 0f) player.dashCooldown -= dt
         if (player.attackCooldown > 0f) player.attackCooldown -= dt
@@ -447,7 +459,7 @@ class GameWorld(private val context: Context) {
         if (player.artCooldown > 0f) player.artCooldown -= dt
         if (player.wallJumpLockTimer > 0f) player.wallJumpLockTimer -= dt
 
-        if (player.attackTimer <= 0f && player.dashTimer <= 0f && player.parryTimer <= 0f) {
+        if (player.attackTimer <= 0f && player.dashTimer <= 0f && !player.isGuarding && !player.chargingAttack) {
             player.stamina = (player.stamina + 42f * dt).coerceAtMost(player.maxStamina)
         }
 
@@ -519,12 +531,32 @@ class GameWorld(private val context: Context) {
             }
         }
 
-        // Weapon / Bare-Fist Attack
-        val stamCost = player.currentWeaponStaminaCost
-        if (input.attackPressed && !player.isLimping && player.attackCooldown <= 0f && player.dashTimer <= 0f && player.healTimer <= 0f && player.stamina >= stamCost) {
+        // Tap-release for a basic action; hold-release for the charged variant.
+        val canCharge = !player.isLimping && player.healTimer <= 0f && player.hurtFlashTimer <= 0f && !player.isGuarding
+        if (input.attackPressed && canCharge) {
+            player.chargingAttack = true
+            player.chargeTime = 0f
+        }
+        if (!canCharge) {
+            player.chargingAttack = false
+            player.chargeTime = 0f
+        }
+        if (player.chargingAttack && input.attackHeld) player.chargeTime = (player.chargeTime + dt).coerceAtMost(1f)
+        val released = player.chargingAttack && input.attackReleased
+        val charged = released && player.chargeTime >= 0.38f
+        if (player.chargingAttack && !input.attackHeld) {
+            player.chargingAttack = false
+            player.chargeTime = 0f
+        }
+        val stamCost = player.currentWeaponStaminaCost * if (charged) 1.5f else 1f
+        if (released && canCharge && player.attackCooldown <= 0f && player.stamina >= stamCost) {
             player.stamina -= stamCost
-            player.attackTimer = GameConfig.ATTACK_DURATION
-            player.attackCooldown = player.currentWeaponCooldown
+            player.heavyAttack = charged
+            player.dashAttack = player.dashTimer > 0f
+            if (player.dashAttack) player.dashTimer = 0f
+            player.attackDuration = if (charged) 0.42f else GameConfig.ATTACK_DURATION
+            player.attackTimer = player.attackDuration
+            player.attackCooldown = maxOf(player.currentWeaponCooldown, if (charged) 0.48f else 0f)
             player.comboStep = (player.comboStep % 3) + 1
             player.comboResetTimer = GameConfig.COMBO_RESET_TIME
             player.attackHitIds.clear()
@@ -591,7 +623,12 @@ class GameWorld(private val context: Context) {
         } else if (player.activeArt != SanguineArt.CRIMSON_LUNGE) {
             if (player.healTimer <= 0f && player.wallJumpLockTimer <= 0f) {
                 val speed = if (player.isLimping) GameConfig.MOVE_SPEED * GameConfig.LIMP_SPEED_MULT else GameConfig.MOVE_SPEED
-                val targetVx = input.moveX * speed
+                val movementFactor = when {
+                    player.isGuarding || player.chargingAttack -> 0.45f
+                    input.aimDown && player.onGround && !player.isLimping -> 0.42f
+                    else -> 1f
+                }
+                val targetVx = input.moveX * speed * movementFactor
                 val accel = if (player.onGround) 24f else 14f
                 player.vx += (targetVx - player.vx) * (accel * dt).coerceAtMost(1f)
                 if (input.moveX != 0f && player.attackTimer <= 0f) {
@@ -921,7 +958,7 @@ class GameWorld(private val context: Context) {
                         player.vy = GameConfig.POGO_BOUNCE_VY
                         player.jumpsLeft = 1
                     }
-                    val dmgMul = if (player.comboStep == 3) 1.35f else 1.0f
+                    val dmgMul = if (player.heavyAttack) 1.45f else if (player.comboStep == 3) 1.35f else 1.0f
                     damageEnemy(enemy, player.baseDamage * dmgMul, player.currentWeaponPosture * dmgMul, isArt = false)
                 }
             }
@@ -1017,6 +1054,7 @@ class GameWorld(private val context: Context) {
 
         particles.spawnBloodBurst(enemy.centerX, enemy.centerY, if (isRiposte) 24 else 12)
         if (isRiposte) {
+            player.riposteVisualTimer = 0.30f
             hitStopTimer = 0.09f
             triggerShake(0.24f, 12f)
             sound.playPostureBreak()
@@ -1094,6 +1132,10 @@ class GameWorld(private val context: Context) {
 
         player.hp -= actualDmg
         player.hurtFlashTimer = 0.25f
+        player.knockbackVisualTimer = 0.32f
+        player.chargingAttack = false
+        player.chargeTime = 0f
+        player.guardHeld = false
         player.invulnTimer = 0.72f
         player.healTimer = 0f
         player.vx = knockDir * 300f
@@ -1124,7 +1166,7 @@ class GameWorld(private val context: Context) {
         player.restAtShrine()
         if (currentChapterIndex == 0 && ch1Phase == Chapter1Phase.CORNERED_BOSS_TUTORIAL) {
             enterChapter(0, 215f, 538f, showBanner = false)
-            player.isUnarmed = true
+            player.equipRustedSword()
             player.isLimping = false
             enemies.firstOrNull { it.type == EnemyType.BOSS_JAILER }?.let { boss ->
                 boss.x = 640f
@@ -1261,7 +1303,7 @@ class GameWorld(private val context: Context) {
             .putInt("blade", player.bladeLevel)
             .putInt("focus", player.focusLevel)
             .putBoolean("ch1_done", ch1Phase == Chapter1Phase.COMPLETE)
-            .putString("weapon", player.equippedWeapon?.name ?: "")
+            .putString("weapon", if (player.hasRustedSword) "" else player.equippedWeapon?.name ?: "")
             .putBoolean("shield", player.hasOffhandShield)
             .putInt("boss_souls", player.bossSoulsCollected)
             .putString("arts", artsStr)
