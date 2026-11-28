@@ -38,7 +38,7 @@ class PixelSpriteAtlas(private val context: Context) {
 
     private fun findClip(key: String, defaultFps: Float, loop: Boolean): Clip? {
         if (clips.containsKey(key)) return clips[key]
-        val dir = "sprites/player/$key"
+        val dir = "sprites/$key"
         val clip = try {
             val names = (context.assets.list(dir) ?: emptyArray<String>())
                 .filter { it.matches(Regex("frame_[0-9]+[.]png")) }
@@ -70,8 +70,20 @@ class PixelSpriteAtlas(private val context: Context) {
      */
     fun playerFrame(loadout: String, state: String, elapsed: Float, fps: Float,
                     loop: Boolean, progress: Float? = null): PlayerFrame? {
-        val clip = findClip("$loadout/$state", fps, loop)
-            ?: findClip("shared/$state", fps, loop) ?: return null
+        val clip = findClip("player/$loadout/$state", fps, loop)
+            ?: findClip("player/shared/$state", fps, loop) ?: return null
+        return sampleClip(clip, elapsed, progress, 76f)
+    }
+
+    fun enemyFrame(type: EnemyType, state: String, elapsed: Float, fps: Float,
+                   loop: Boolean, height: Float): PlayerFrame? {
+        val key = type.name.lowercase(java.util.Locale.ROOT)
+        val clip = findClip("enemy/$key/$state", fps, loop)
+            ?: findClip("enemy/$key/idle", 24f, true) ?: return null
+        return sampleClip(clip, elapsed, null, height)
+    }
+
+    private fun sampleClip(clip: Clip, elapsed: Float, progress: Float?, height: Float): PlayerFrame? {
         val count = clip.paths.size
         val index = if (progress != null) {
             (progress.coerceIn(0f, 1f) * count).toInt().coerceIn(0, count - 1)
@@ -84,7 +96,7 @@ class PixelSpriteAtlas(private val context: Context) {
         val ax = if (clip.anchorX >= 0f) clip.anchorX else bmp.width * 0.5f
         val ay = if (clip.anchorY >= 0f) clip.anchorY else bmp.height * 0.875f
         val bodyHeight = if (clip.bodyHeight > 0f) clip.bodyHeight else bmp.height * 0.60f
-        return PlayerFrame(bmp, ax, ay, 76f / bodyHeight,
+        return PlayerFrame(bmp, ax, ay, height / bodyHeight,
             clip.equipmentBaked, clip.shieldBaked, clip.effectsBaked)
     }
 
