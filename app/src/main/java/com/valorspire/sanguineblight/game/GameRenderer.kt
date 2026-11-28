@@ -466,8 +466,41 @@ class GameRenderer(context: Context) {
     private data class EnemyClipClock(val entity: Enemy, val key: String, val start: Float)
     private val enemyClipClocks = HashMap<Int, EnemyClipClock>()
 
+    private val clothMeshSize = 8
+    private val clothMesh = FloatArray((clothMeshSize + 1) * (clothMeshSize + 1) * 2)
+
+    // Continuous secondary motion on legacy body art. Keep collision/feet anchored.
+    private fun drawSecondaryMotion(canvas: Canvas, frame: PixelSpriteAtlas.PlayerFrame,
+                                    player: Player, state: String) {
+        val bmp = frame.bitmap
+        val speed = (abs(player.vx) / GameConfig.MOVE_SPEED).coerceIn(0f, 1f)
+        val t = player.animTime
+        val still = state in setOf("idle", "weak_idle", "low_hp_idle", "cute_idle", "block", "charge")
+        val breath = sin((t * if (state == "low_hp_idle") 7f else 3.3f).toDouble()).toFloat()
+        val crouch = if (state == "crouch" || state == "crouch_walk") 0.15f else 0f
+        var i = 0
+        for (row in 0..clothMeshSize) {
+            val y = bmp.height * row.toFloat() / clothMeshSize
+            val heightAboveFeet = ((frame.anchorY - y) / 70f).coerceIn(0f, 1f)
+            val pin = (heightAboveFeet * 4f).coerceIn(0f, 1f)
+            for (col in 0..clothMeshSize) {
+                val x = bmp.width * col.toFloat() / clothMeshSize
+                val trailing = ((frame.anchorX - x - 8f) / 34f).coerceIn(0f, 1f)
+                val cloth = trailing * pin
+                val sway = sin((t * (4f + speed * 9f) + row * 0.58f).toDouble()).toFloat()
+                val dx = cloth * sway * (0.65f + speed * 2.1f)
+                val dy = cloth * sway * (0.4f + speed * 0.9f) +
+                    (if (still) breath * 0.85f * heightAboveFeet else 0f) +
+                    (frame.anchorY - y) * crouch
+                clothMesh[i++] = (x - frame.anchorX + dx) * frame.scale
+                clothMesh[i++] = (y - frame.anchorY + dy) * frame.scale
+            }
+        }
+        canvas.drawBitmapMesh(bmp, clothMeshSize, clothMeshSize, clothMesh, 0, null, 0, pixelPaint)
+    }
+
     private fun drawPlayerFrame(canvas: Canvas, frame: PixelSpriteAtlas.PlayerFrame,
-                                player: Player, filter: LightingColorFilter?) {
+                                player: Player, filter: LightingColorFilter?, state: String) {
         val bmp = frame.bitmap
         val scale = frame.scale
         pixelPaint.colorFilter = filter
@@ -476,7 +509,11 @@ class GameRenderer(context: Context) {
         canvas.scale(if (player.facing < 0) -1f else 1f, 1f)
         spriteDst.set(-frame.anchorX * scale, -frame.anchorY * scale,
             (bmp.width - frame.anchorX) * scale, (bmp.height - frame.anchorY) * scale)
-        canvas.drawBitmap(bmp, null, spriteDst, pixelPaint)
+        if (frame.proceduralMotion && !frame.effectsBaked) {
+            drawSecondaryMotion(canvas, frame, player, state)
+        } else {
+            canvas.drawBitmap(bmp, null, spriteDst, pixelPaint)
+        }
         canvas.restore()
         pixelPaint.colorFilter = null
     }
@@ -579,8 +616,10 @@ class GameRenderer(context: Context) {
         val frame = imported ?: run {
             // Preserve the existing artwork as a fallback without fabricating extra frames.
             val legacy = when {
-                state.startsWith("attack_") || state == "riposte" -> sprites.seraphinaAttack
-                state == "parry" || state == "parry_success" || state == "block" -> sprites.seraphinaParry
+                // Legacy attack/parry pictures contain a baked generic weapon/effect.
+                // Use neutral body art with the real equipment overlay instead.
+                state.startsWith("attack_") || state == "riposte" -> sprites.seraphinaRun[0]
+                state == "parry" || state == "parry_success" || state == "block" -> sprites.seraphinaIdle[0]
                 state == "dash" -> sprites.seraphinaDash
                 !p.onGround -> sprites.seraphinaJump
                 state == "limp" -> sprites.seraphinaLimp[(elapsed * 4f).toInt() % sprites.seraphinaLimp.size]
@@ -596,22 +635,18 @@ class GameRenderer(context: Context) {
             p.hp < p.maxHp * 0.35f -> dressHeavyFilter
             else -> null
         }
-        drawPlayerFrame(canvas, frame, p, filter)
+        drawPlayerFrame(canvas, frame, p, filter, state)
 
         // Equipped Soul-Shaped Weapon visual
         if (!frame.equipmentBaked && !p.isUnarmed && p.equippedWeapon != null) {
-            renderEquippedSoulWeapon(canvas, p, p.equippedWeapon!!, limpBob)
+            renderEquippedSoulWeapon(canvas, p, p.equippedWeapon!!, limpBob, state)
         }
 
-        // 5. Off-Hand Soul Shield when combined with any 1H weapon!
+        // Off-hand art is rendered separately only when not baked into the body clip.
         if (!frame.shieldBaked && p.activeShieldBonus) {
-            val sx = p.centerX + p.facing * 16f
-            val sy = p.centerY + 2f + limpBob
-            paint.color = Color.argb(210, 42, 34, 52)
-            canvas.drawRoundRect(sx - 6f, sy - 16f, sx + 6f, sy + 16f, 4f, 4f, paint)
-            strokePaint.color = GameConfig.GOLD_PARRY
-            strokePaint.strokeWidth = 2.5f
-            canvas.drawRoundRect(sx - 6f, sy - 16f, sx + 6f, sy + 16f, 4f, 4f, strokePaint)
+            val art = sprites.equipmentArt("shield")
+            if (art != null) drawEquipmentArt(canvas, art, p.centerX + p.facing * 17f,
+                p.centerY + 3f + limpBob, p.facing, 0f, false)
         }
 
         if (p.isGuarding) {
@@ -656,66 +691,47 @@ class GameRenderer(context: Context) {
         }
     }
 
-    private fun renderEquippedSoulWeapon(canvas: Canvas, p: Player, weapon: SoulWeaponType, limpBob: Float) {
-        val sx = p.centerX + p.facing * 8f
-        val sy = p.centerY + 4f + limpBob
-        strokePaint.color = GameConfig.SILVER
-        when (weapon) {
-            SoulWeaponType.GREATSWORD -> {
-                strokePaint.strokeWidth = 7f
-                canvas.drawLine(sx, sy, sx + p.facing * 52f, sy - 14f, strokePaint)
+    private val rustedArtFilter = LightingColorFilter(Color.rgb(170, 125, 95), Color.rgb(28, 12, 5))
+
+    private fun drawEquipmentArt(canvas: Canvas, art: PixelSpriteAtlas.EquipmentArt,
+                                 x: Float, y: Float, facing: Int, rotation: Float, rusted: Boolean) {
+        val scale = art.scale
+        canvas.save()
+        canvas.translate(x, y)
+        canvas.scale(if (facing < 0) -1f else 1f, 1f)
+        canvas.rotate(rotation)
+        spriteDst.set(-art.anchorX * scale, -art.anchorY * scale,
+            (art.bitmap.width - art.anchorX) * scale, (art.bitmap.height - art.anchorY) * scale)
+        pixelPaint.colorFilter = if (rusted) rustedArtFilter else null
+        canvas.drawBitmap(art.bitmap, null, spriteDst, pixelPaint)
+        pixelPaint.colorFilter = null
+        canvas.restore()
+    }
+
+    private fun renderEquippedSoulWeapon(canvas: Canvas, p: Player, weapon: SoulWeaponType,
+                                         limpBob: Float, state: String) {
+        val key = weapon.name.lowercase(java.util.Locale.ROOT)
+        val art = (if (p.hasRustedSword) sprites.equipmentArt("rusted_sword") else null)
+            ?: sprites.equipmentArt(key) ?: return
+        // Stylized game-only pose animation. The authored per-weapon full-body
+        // clip takes precedence when available; no duplicate equipment overlays.
+        val t = p.animTime
+        val sway = sin((t * 7f).toDouble()).toFloat()
+        val angle = when {
+            state == "charge" -> -50f + sway * 3f
+            state == "block" || state == "parry" || state == "parry_success" -> -70f
+            state == "attack_up" -> -80f
+            state == "attack_down" -> 80f
+            state.startsWith("attack_") || state == "riposte" -> {
+                val phase = if (p.attackTimer > 0f) (1f - p.attackTimer / p.attackDuration).coerceIn(0f, 1f)
+                    else (1f - p.riposteVisualTimer / 0.30f).coerceIn(0f, 1f)
+                -35f + 65f * sin((phase * Math.PI).toDouble()).toFloat()
             }
-            SoulWeaponType.HAMMER, SoulWeaponType.MACE -> {
-                strokePaint.strokeWidth = 4f
-                val ex = sx + p.facing * 38f
-                val ey = sy - 10f
-                canvas.drawLine(sx, sy, ex, ey, strokePaint)
-                paint.color = GameConfig.SILVER
-                canvas.drawRect(ex - 9f, ey - 9f, ex + 9f, ey + 9f, paint)
-            }
-            SoulWeaponType.STAFF -> {
-                strokePaint.strokeWidth = 3.5f
-                val ex = sx + p.facing * 42f
-                val ey = sy - 14f
-                canvas.drawLine(sx, sy + 10f, ex, ey, strokePaint)
-                paint.color = GameConfig.CRIMSON_BRIGHT
-                canvas.drawCircle(ex, ey, 6f, paint)
-            }
-            SoulWeaponType.WHIP -> {
-                strokePaint.color = GameConfig.CRIMSON_BRIGHT
-                strokePaint.strokeWidth = 2.8f
-                canvas.drawLine(sx, sy, sx + p.facing * 46f, sy + 12f, strokePaint)
-            }
-            SoulWeaponType.TWIN_SWORD -> {
-                strokePaint.strokeWidth = 3f
-                canvas.drawLine(sx, sy, sx + p.facing * 32f, sy - 8f, strokePaint)
-                canvas.drawLine(sx - p.facing * 12f, sy + 2f, sx - p.facing * 36f, sy - 6f, strokePaint)
-            }
-            SoulWeaponType.HALBERD, SoulWeaponType.LANCE, SoulWeaponType.GLAIVE -> {
-                strokePaint.strokeWidth = 4f
-                canvas.drawLine(sx - p.facing * 10f, sy + 6f, sx + p.facing * 54f, sy - 10f, strokePaint)
-            }
-            SoulWeaponType.DAGGER -> {
-                strokePaint.strokeWidth = 3f
-                canvas.drawLine(sx, sy, sx + p.facing * 22f, sy - 4f, strokePaint)
-            }
-            SoulWeaponType.AXE -> {
-                strokePaint.strokeWidth = 4f
-                val ex = sx + p.facing * 36f
-                val ey = sy - 8f
-                canvas.drawLine(sx, sy, ex, ey, strokePaint)
-                paint.color = GameConfig.SILVER
-                canvas.drawCircle(ex, ey, 9f, paint)
-            }
-            SoulWeaponType.FIST_WEAPON -> {
-                paint.color = GameConfig.CRIMSON_BRIGHT
-                canvas.drawCircle(sx + p.facing * 8f, sy, 7f, paint)
-            }
-            else -> { // SWORD
-                strokePaint.strokeWidth = 3.5f
-                canvas.drawLine(sx, sy, sx + p.facing * 38f, sy - 6f, strokePaint)
-            }
+            else -> 18f + sway * (if (abs(p.vx) > 35f) 5f else 2f)
         }
+        val sx = p.centerX + p.facing * 8f
+        val sy = p.centerY + 4f + limpBob + sway * 0.8f
+        drawEquipmentArt(canvas, art, sx, sy, p.facing, angle, p.hasRustedSword)
     }
 
     private fun renderSoulForgeOverlay(canvas: Canvas, world: GameWorld) {
