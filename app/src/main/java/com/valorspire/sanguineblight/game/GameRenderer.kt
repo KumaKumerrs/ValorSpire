@@ -463,6 +463,8 @@ class GameRenderer(context: Context) {
     private var playerLastAttackTimer = 0f
     private var playerLastDashTimer = 0f
     private var playerLastParryTimer = 0f
+    private data class EnemyClipClock(val entity: Enemy, val key: String, val start: Float)
+    private val enemyClipClocks = HashMap<Int, EnemyClipClock>()
 
     private fun drawPlayerFrame(canvas: Canvas, frame: PixelSpriteAtlas.PlayerFrame,
                                 player: Player, filter: LightingColorFilter?) {
@@ -495,15 +497,22 @@ class GameRenderer(context: Context) {
                 AttackDirection.DOWN_POGO -> "attack_down"
                 else -> "attack_" + p.comboStep.coerceIn(1, 3)
             }
+            p.parrySuccessFlash > 0f -> "parry_success"
             p.isGuarding -> "parry"
             p.healTimer > 0f -> "heal"
-            !p.onGround && p.onWallDir != 0 -> "wall"
-            !p.onGround && p.vy < 0f -> "jump"
+            !p.onGround && p.wallJumpLockTimer > 0f -> "wall_jump"
+            !p.onGround && p.onWallDir != 0 && p.vy >= 0f -> "wall"
+            !p.onGround && p.vy < 0f -> p.jumpVisual
             !p.onGround -> "fall"
             p.isLimping && moving -> "limp"
             p.isLimping -> "weak_idle"
+            p.crouching && moving -> "crouch_walk"
+            p.crouching -> "crouch"
+            p.landingVisualTimer > 0f -> "land"
             lowHp && !moving -> "low_hp_idle"
+            moving && abs(p.vx) < GameConfig.MOVE_SPEED * 0.65f -> "walk"
             moving -> "run"
+            p.idleVisualTime in 6f..8f -> "cute_idle"
             else -> "idle"
         }
         val key = "$loadout/$state"
@@ -521,10 +530,10 @@ class GameRenderer(context: Context) {
         playerLastDashTimer = p.dashTimer
         playerLastParryTimer = p.parryTimer
         val elapsed = (p.animTime - playerClipStart).coerceAtLeast(0f)
-        val looping = state in listOf("idle", "weak_idle", "low_hp_idle", "run", "limp", "fall", "wall")
+        val looping = state in setOf("idle", "weak_idle", "low_hp_idle", "run", "walk", "limp", "fall", "wall", "crouch_walk")
         val fps = when (state) {
             "idle", "weak_idle", "low_hp_idle", "limp" -> 24f
-            "run", "fall", "wall", "jump" -> 30f
+            "run", "walk", "fall", "wall", "jump", "crouch", "crouch_walk", "cute_idle" -> 30f
             else -> 60f
         }
         // Action progress follows existing simulation durations. No extra input lock.
@@ -534,18 +543,27 @@ class GameRenderer(context: Context) {
             state == "parry" -> 1f - p.parryTimer / GameConfig.PARRY_GUARD_WINDOW
             state == "hurt" -> 1f - p.hurtFlashTimer / 0.25f
             state == "heal" -> 1f - p.healTimer / GameConfig.HEAL_DURATION
+            state == "land" -> 1f - p.landingVisualTimer / 0.18f
+            state == "parry_success" -> 1f - p.parrySuccessFlash / 0.35f
             else -> null
         }
         val imported = sprites.playerFrame(loadout, state, elapsed, fps, looping, progress)
+            ?: when (state) {
+                "cute_idle", "low_hp_idle", "weak_idle" -> sprites.playerFrame(loadout, "idle", elapsed, 24f, true)
+                "walk", "crouch_walk" -> sprites.playerFrame(loadout, "run", elapsed, 30f, true)
+                "wall_jump", "double_jump", "fall", "wall" -> sprites.playerFrame(loadout, "jump", elapsed, 30f, false)
+                "parry_success" -> sprites.playerFrame(loadout, "parry", elapsed, 60f, false, progress)
+                else -> null
+            }
         val frame = imported ?: run {
             // Preserve the existing artwork as a fallback without fabricating extra frames.
             val legacy = when {
                 state.startsWith("attack_") -> sprites.seraphinaAttack
-                state == "parry" -> sprites.seraphinaParry
+                state == "parry" || state == "parry_success" -> sprites.seraphinaParry
                 state == "dash" -> sprites.seraphinaDash
                 !p.onGround -> sprites.seraphinaJump
                 state == "limp" -> sprites.seraphinaLimp[(elapsed * 4f).toInt() % sprites.seraphinaLimp.size]
-                state == "run" -> sprites.seraphinaRun[(elapsed * 10f).toInt() % sprites.seraphinaRun.size]
+                state == "run" || state == "walk" || state == "crouch_walk" -> sprites.seraphinaRun[(elapsed * 10f).toInt() % sprites.seraphinaRun.size]
                 else -> sprites.seraphinaIdle[(elapsed * 4f).toInt() % sprites.seraphinaIdle.size]
             }
             sprites.legacyPlayerFrame(legacy)
@@ -765,6 +783,7 @@ class GameRenderer(context: Context) {
     }
 
     private fun renderEnemies(canvas: Canvas, world: GameWorld) {
+        enemyClipClocks.keys.retainAll(world.enemies.map { it.id }.toSet())
         for (e in world.enemies) {
             if (!e.isAlive) continue
 
@@ -803,16 +822,35 @@ class GameRenderer(context: Context) {
                 e.state == EnemyState.STAGGERED -> staggerFilter
                 else -> null
             }
-            drawPixelSprite(
-                canvas = canvas,
-                bmp = bmp,
-                centerX = e.centerX,
-                bottomY = e.y + e.h + 2f,
-                drawW = drawW,
-                drawH = drawH,
-                facing = e.facing,
-                colorFilter = eFilter
-            )
+            val enemyState = when {
+                e.hurtFlash > 0f -> "hurt"
+                e.state == EnemyState.PATROL || e.state == EnemyState.APPROACH ->
+                    if (abs(e.vx) > 10f) "move" else "idle"
+                else -> e.state.name.lowercase(java.util.Locale.ROOT)
+            }
+            val enemyKey = "${e.type.name}/$enemyState"
+            val oldClock = enemyClipClocks[e.id]
+            val clock = if (oldClock == null || oldClock.entity !== e || oldClock.key != enemyKey ||
+                e.animTime < oldClock.start) {
+                EnemyClipClock(e, enemyKey, e.animTime).also { enemyClipClocks[e.id] = it }
+            } else oldClock
+            val enemyLoop = enemyState in setOf("idle", "move", "dormant", "blocking")
+            val importedEnemy = sprites.enemyFrame(e.type, enemyState,
+                (e.animTime - clock.start).coerceAtLeast(0f), if (enemyLoop) 30f else 60f, enemyLoop, drawH)
+            if (importedEnemy != null) {
+                val art = importedEnemy
+                pixelPaint.colorFilter = eFilter
+                canvas.save()
+                canvas.translate(e.centerX, e.y + e.h + 2f)
+                canvas.scale(if (e.facing < 0) -1f else 1f, 1f)
+                spriteDst.set(-art.anchorX * art.scale, -art.anchorY * art.scale,
+                    (art.bitmap.width - art.anchorX) * art.scale, (art.bitmap.height - art.anchorY) * art.scale)
+                canvas.drawBitmap(art.bitmap, null, spriteDst, pixelPaint)
+                canvas.restore()
+                pixelPaint.colorFilter = null
+            } else {
+                drawPixelSprite(canvas, bmp, e.centerX, e.y + e.h + 2f, drawW, drawH, e.facing, eFilter)
+            }
 
             if (e.state == EnemyState.WINDUP || e.state == EnemyState.FEINT_PAUSE) {
                 val glintCol = when (e.telegraph) {
