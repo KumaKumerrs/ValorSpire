@@ -11,6 +11,12 @@ import android.graphics.Color
  */
 class PixelSpriteAtlas(private val context: Context) {
 
+    data class Placement(val anchorX: Float, val anchorY: Float)
+    private val placements = java.util.IdentityHashMap<Bitmap, Placement>()
+
+    fun playerPlacement(bitmap: Bitmap): Placement =
+        placements[bitmap] ?: Placement(bitmap.width * 0.5f, bitmap.height.toFloat())
+
     // Environment Backdrops & Character Portrait
     val titleBg: Bitmap? = loadAsset("env/title_bg.jpg")
     val ch1ReliquaryBg: Bitmap? = loadAsset("env/ch1_reliquary_bg.jpg")
@@ -27,10 +33,10 @@ class PixelSpriteAtlas(private val context: Context) {
     val seraphinaIdle: List<Bitmap> = loadList("sprites/seraphina_idle_", 4)
     val seraphinaRun: List<Bitmap> = loadList("sprites/seraphina_run_", 4)
     val seraphinaLimp: List<Bitmap> = loadList("sprites/seraphina_limp_", 2)
-    val seraphinaDash: Bitmap = loadAsset("sprites/seraphina_dash_0.png") ?: seraphinaRun.first()
-    val seraphinaJump: Bitmap = loadAsset("sprites/seraphina_jump_0.png") ?: seraphinaIdle.first()
-    val seraphinaParry: Bitmap = loadAsset("sprites/seraphina_parry_0.png") ?: seraphinaIdle.first()
-    val seraphinaAttack: Bitmap = loadAsset("sprites/seraphina_attack_0.png") ?: seraphinaIdle.first()
+    val seraphinaDash: Bitmap = loadSpriteAsset("sprites/seraphina_dash_0.png") ?: seraphinaRun.first()
+    val seraphinaJump: Bitmap = loadSpriteAsset("sprites/seraphina_jump_0.png") ?: seraphinaIdle.first()
+    val seraphinaParry: Bitmap = loadSpriteAsset("sprites/seraphina_parry_0.png") ?: seraphinaIdle.first()
+    val seraphinaAttack: Bitmap = loadSpriteAsset("sprites/seraphina_attack_0.png") ?: seraphinaIdle.first()
 
     // Chapter I Story Boss (The Ironbound Jailer) & Enemies
     val jailerFrames: List<Bitmap> = loadList("sprites/boss_jailer_", 2)
@@ -53,12 +59,53 @@ class PixelSpriteAtlas(private val context: Context) {
     private fun loadList(prefix: String, count: Int): List<Bitmap> {
         val list = ArrayList<Bitmap>(count)
         for (i in 0 until count) {
-            loadAsset("$prefix$i.png")?.let { list.add(it) }
+            loadSpriteAsset("$prefix$i.png")?.let { list.add(it) }
         }
         if (list.isEmpty()) {
             list.add(buildFallbackSprite())
         }
         return list
+    }
+
+    // Existing PNGs were cut from illustrated reference boards, not a uniform atlas.
+    // Only apply these corrections to the exact legacy dimensions. New exports
+    // should use clean transparent frames and explicit anchors instead.
+    private fun loadSpriteAsset(path: String): Bitmap? {
+        val source = loadAsset(path) ?: return null
+        val name = path.substringAfterLast('/')
+        data class Crop(val w: Int, val h: Int, val l: Int, val t: Int,
+                        val r: Int, val b: Int, val ax: Float = -1f, val ay: Float = -1f)
+        val crop = when (name) {
+            "seraphina_idle_0.png" -> Crop(97,76,0,3,97,74,60f,74f)
+            "seraphina_idle_1.png" -> Crop(97,76,0,3,97,74,59f,74f)
+            "seraphina_idle_2.png" -> Crop(97,76,0,3,97,74,62f,74f)
+            "seraphina_idle_3.png" -> Crop(97,76,0,3,97,74,63f,74f)
+            "seraphina_run_0.png" -> Crop(76,62,0,0,76,61,43f,60f)
+            "seraphina_run_1.png" -> Crop(82,62,0,0,82,60,47f,59f)
+            "seraphina_run_2.png" -> Crop(83,66,0,0,83,64,47f,63f)
+            "seraphina_run_3.png" -> Crop(71,60,0,0,71,59,42f,58f)
+            "seraphina_limp_0.png" -> Crop(82,58,0,0,82,54,41f,54f)
+            "seraphina_limp_1.png" -> Crop(82,58,0,0,82,54,43f,54f)
+            "seraphina_attack_0.png" -> Crop(118,83,0,0,118,81,44f,79f)
+            "seraphina_dash_0.png" -> Crop(153,56,0,0,153,51,99f,48f)
+            "seraphina_jump_0.png" -> Crop(60,71,0,0,60,68,32f,65f)
+            "seraphina_parry_0.png" -> Crop(100,76,0,0,100,74,44f,73f)
+            "boss_jailer_0.png" -> Crop(73,63,0,0,36,42)
+            "boss_jailer_1.png" -> Crop(82,67,17,0,72,44)
+            "enemy_watchman_1.png" -> Crop(75,52,31,6,75,44)
+            "enemy_husk_0.png" -> Crop(84,41,12,0,84,33)
+            "enemy_husk_1.png" -> Crop(71,35,0,0,34,27)
+            "enemy_acolyte_0.png" -> Crop(63,52,6,0,55,36)
+            "enemy_acolyte_1.png" -> Crop(77,52,29,0,73,40)
+            "enemy_wretch_0.png" -> Crop(87,47,24,0,87,34)
+            "enemy_wretch_1.png" -> Crop(82,47,30,0,67,32)
+            else -> null
+        }
+        if (crop == null || source.width != crop.w || source.height != crop.h) return source
+        val frame = Bitmap.createBitmap(source, crop.l, crop.t, crop.r - crop.l, crop.b - crop.t)
+        if (crop.ax >= 0f) placements[frame] =
+            Placement(crop.ax - crop.l, crop.ay - crop.t)
+        return frame
     }
 
     private fun buildFallbackSprite(): Bitmap {
