@@ -430,6 +430,8 @@ class GameWorld(private val context: Context) {
     }
 
     private fun updatePlayer(dt: Float) {
+        val wasGrounded = player.onGround
+        player.landingVisualTimer = (player.landingVisualTimer - dt).coerceAtLeast(0f)
         if (player.dashCooldown > 0f) player.dashCooldown -= dt
         if (player.attackCooldown > 0f) player.attackCooldown -= dt
         if (player.attackTimer > 0f) player.attackTimer -= dt
@@ -602,6 +604,7 @@ class GameWorld(private val context: Context) {
                     player.coyoteTimer > 0f -> {
                         player.vy = if (player.isLimping) GameConfig.JUMP_VELOCITY * 0.65f else GameConfig.JUMP_VELOCITY
                         player.onGround = false
+                        player.jumpVisual = "jump"
                         player.coyoteTimer = 0f
                         player.jumpsLeft = if (player.isLimping) 0 else 1
                         player.jumpBufferTimer = 0f
@@ -612,12 +615,14 @@ class GameWorld(private val context: Context) {
                         player.vy = GameConfig.WALL_JUMP_VY
                         player.facing = -player.onWallDir
                         player.wallJumpLockTimer = 0.14f
+                        player.jumpVisual = "wall_jump"
                         player.jumpsLeft = 1
                         player.jumpBufferTimer = 0f
                         sound.playDash()
                     }
                     !player.isLimping && player.jumpsLeft > 0 -> {
                         player.vy = GameConfig.DOUBLE_JUMP_VELOCITY
+                        player.jumpVisual = "double_jump"
                         player.jumpsLeft--
                         player.jumpBufferTimer = 0f
                         particles.spawnRing(player.centerX, player.y + player.h, GameConfig.SILVER, 8f, 0.24f)
@@ -637,6 +642,14 @@ class GameWorld(private val context: Context) {
         }
 
         moveAndCollidePlayer(dt)
+        if (!wasGrounded && player.onGround) player.landingVisualTimer = 0.18f
+        if (player.onGround) player.jumpVisual = "jump"
+        player.crouching = player.onGround && input.aimDown && !player.isLimping &&
+            player.attackTimer <= 0f && player.dashTimer <= 0f && player.healTimer <= 0f && !player.isGuarding
+        val resting = player.onGround && abs(player.vx) <= 15f && !player.crouching &&
+            !player.isLimping && player.attackTimer <= 0f && player.dashTimer <= 0f &&
+            player.healTimer <= 0f && !player.isGuarding && player.hurtFlashTimer <= 0f
+        player.idleVisualTime = if (resting) player.idleVisualTime + dt else 0f
         player.updateHair(dt)
     }
 
