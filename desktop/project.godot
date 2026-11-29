@@ -3,6 +3,7 @@ config_version=5
 [application]
 config/name="ValorSpire - Celandine Movement Lab"
 run/main_scene="res://scenes/world.tscn"
+run/max_fps=60
 config/features=PackedStringArray("4.4", "GL Compatibility")
 
 [display]

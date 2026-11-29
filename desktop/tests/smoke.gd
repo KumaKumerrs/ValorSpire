@@ -21,6 +21,20 @@ func _run() -> void:
     await _ticks(30)
     _check(p.is_on_floor(), "Player settles on infinite plane")
     _check(p.animation_state == "idle_1", "Celandine uses breathing idle")
+    _check(p.CHARACTER_NAME == "Celandine", "New protagonist name")
+    _check(p.hd_art and p.animator.has_flow, "HD atlas and motion flow load")
+    var atlas: Texture2D = load("res://assets/celandine_idle_hd.png")
+    _check(atlas.get_size() == Vector2(1152, 1920), "HD atlas canvas is 6x6 cells")
+    var img: Image = atlas.get_image()
+    var hashes := {}
+    for i in range(36):
+        var rect := Rect2i(i % 6 * 192, floori(float(i) / 6.0) * 320, 192, 320)
+        var frame: Image = img.get_region(rect)
+        var bounds: Rect2i = frame.get_used_rect()
+        _check(bounds.size.y >= 280 and bounds.size.y <= 292, "Frame height in standard range")
+        _check(bounds.end.y >= 302 and bounds.end.y <= 305, "Ground anchor alignment")
+        hashes[hash(frame.get_data())] = true
+    _check(hashes.size() == 36, "All 36 source frames are distinct")
     p.preview_sway()
     await _ticks(30)
     _check(p.animation_state == "idle_2" and p.idle_pose_count == 24, "Sway uses 24 source poses")
