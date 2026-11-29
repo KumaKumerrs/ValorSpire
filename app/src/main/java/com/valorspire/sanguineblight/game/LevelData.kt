@@ -277,14 +277,14 @@ object LevelRepository {
         } else {
             spawns.add(EnemySpawn(EnemyType.STALKER, 660f, 540f, 420f, 850f))
             spawns.add(EnemySpawn(EnemyType.HALBERDIER, 1260f, 500f, 1040f, 1760f))
-            spawns.add(EnemySpawn(EnemyType.STALKER, 1560f, 515f, 1080f, 1780f))
+            spawns.add(EnemySpawn(if (ch <= 4) EnemyType.CRAWLING_HUSK else EnemyType.STALKER, 1560f, 515f, 1080f, 1780f))
             if (ch >= 3) {
                 spawns.add(EnemySpawn(EnemyType.SHRIEKER, 2180f, 330f, 2000f, 2680f))
             }
             if (ch >= 5) {
                 spawns.add(EnemySpawn(EnemyType.BRUTE, 2360f, 495f, 2020f, 2690f))
             } else {
-                spawns.add(EnemySpawn(EnemyType.STALKER, 2450f, 535f, 2020f, 2690f))
+                spawns.add(EnemySpawn(EnemyType.BELLBORNE_ACOLYTE, 2450f, 535f, 2020f, 2690f))
             }
             // Final pack guarding the chapter portal
             spawns.add(

@@ -20,6 +20,8 @@ enum class EnemyType(
     HALBERDIER("Crimson Halberdier", 105f, 75f, 168f, 46f, 76f, 48),
     SHRIEKER("Sanguine Shrieker", 50f, 38f, 195f, 40f, 44f, 36),
     BRUTE("Marrow Brute", 165f, 100f, 134f, 64f, 88f, 75),
+    CRAWLING_HUSK("Crawling Husk", 45f, 35f, 140f, 55f, 28f, 24),
+    BELLBORNE_ACOLYTE("Bellborne Acolyte", 85f, 55f, 115f, 42f, 70f, 42),
     // Story Bosses across the 24-chapter saga
     BOSS_JAILER("The Ironbound Jailer", 160f, 75f, 205f, 56f, 90f, 140, isBoss = true),
     BOSS_ALDRIC("Prince Aldric, Blighted Regent", 520f, 170f, 255f, 54f, 88f, 650, isBoss = true)
@@ -195,6 +197,8 @@ class Enemy(
             EnemyType.BOSS_JAILER -> 114f
             EnemyType.BOSS_ALDRIC -> if (bossPhase == 2) 120f else 100f
             EnemyType.SHRIEKER -> 48f
+            EnemyType.CRAWLING_HUSK -> 52f
+            EnemyType.BELLBORNE_ACOLYTE -> 85f
         }
         val topPad = if (type == EnemyType.BRUTE || type.isBoss) -26f else -8f
         return if (facing > 0) {
@@ -338,7 +342,7 @@ class Enemy(
                         startAttack(player, adaptive, sound)
                     }
                 } else {
-                    if (role == PackRole.FLANKER && onGround && dist in 110f..250f && Random.nextFloat() < 0.045f) {
+                    if (type != EnemyType.CRAWLING_HUSK && type != EnemyType.BELLBORNE_ACOLYTE && role == PackRole.FLANKER && onGround && dist in 110f..250f && Random.nextFloat() < 0.045f) {
                         vy = -660f
                         vx = facing * (moveSpeed * 1.85f)
                         state = EnemyState.FLANK_LEAP
@@ -349,6 +353,8 @@ class Enemy(
 
                     val desiredRange = when (type) {
                         EnemyType.STALKER -> 74f
+                        EnemyType.CRAWLING_HUSK -> 55f
+                        EnemyType.BELLBORNE_ACOLYTE -> 82f
                         EnemyType.HALBERDIER -> 96f
                         EnemyType.BRUTE -> 108f
                         EnemyType.BOSS_JAILER -> 105f
@@ -424,12 +430,16 @@ class Enemy(
                             EnemyType.BOSS_JAILER -> 0.62f
                             EnemyType.BOSS_ALDRIC -> if (bossPhase == 2) 0.44f else 0.56f
                             EnemyType.SHRIEKER -> 0.55f
+                            EnemyType.CRAWLING_HUSK -> 0.45f
+                            EnemyType.BELLBORNE_ACOLYTE -> 0.62f
                         }
                         attackCooldown = when (type) {
                             EnemyType.STALKER -> 0.78f
                             EnemyType.HALBERDIER -> 1.05f
                             EnemyType.BRUTE -> 1.45f
                             EnemyType.SHRIEKER -> 1.65f
+                            EnemyType.CRAWLING_HUSK -> 1.1f
+                            EnemyType.BELLBORNE_ACOLYTE -> 1.55f
                             EnemyType.BOSS_JAILER -> 1.15f
                             EnemyType.BOSS_ALDRIC -> if (bossPhase == 2) 0.72f else 0.95f
                         }
@@ -464,7 +474,8 @@ class Enemy(
 
         // Assign attack weight (determines True Damage & one-shot lethality!)
         currentAttackWeight = when (type) {
-            EnemyType.STALKER, EnemyType.SHRIEKER -> AttackWeight.LIGHT
+            EnemyType.STALKER, EnemyType.SHRIEKER, EnemyType.CRAWLING_HUSK -> AttackWeight.LIGHT
+            EnemyType.BELLBORNE_ACOLYTE -> AttackWeight.MEDIUM
             EnemyType.HALBERDIER -> {
                 if (chapterNumber >= 10 && Random.nextFloat() < 0.35f) AttackWeight.HEAVY else AttackWeight.MEDIUM
             }
@@ -492,6 +503,8 @@ class Enemy(
 
         stateTimer = when (type) {
             EnemyType.STALKER -> 0.35f
+            EnemyType.CRAWLING_HUSK -> 0.42f
+            EnemyType.BELLBORNE_ACOLYTE -> 0.6f
             EnemyType.HALBERDIER -> 0.45f
             EnemyType.SHRIEKER -> 0.48f
             EnemyType.BRUTE -> 0.65f
@@ -547,6 +560,8 @@ class Enemy(
 
         val lunge = when (type) {
             EnemyType.STALKER -> 430f
+            EnemyType.CRAWLING_HUSK -> 170f
+            EnemyType.BELLBORNE_ACOLYTE -> 0f
             EnemyType.HALBERDIER -> 260f
             EnemyType.BRUTE -> 320f
             EnemyType.BOSS_JAILER -> 340f
@@ -608,7 +623,7 @@ class PackCoordinator {
         val sorted = active.sortedBy { abs(it.centerX - player.centerX) }
         sorted.forEachIndexed { idx, enemy ->
             enemy.role = when {
-                enemy.type == EnemyType.SHRIEKER -> PackRole.SUPPORT
+                enemy.type == EnemyType.SHRIEKER || enemy.type == EnemyType.BELLBORNE_ACOLYTE -> PackRole.SUPPORT
                 idx == 0 -> PackRole.VANGUARD
                 else -> PackRole.FLANKER
             }

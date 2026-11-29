@@ -857,6 +857,8 @@ class GameRenderer(context: Context) {
                 EnemyType.HALBERDIER -> sprites.watchmanFrames[if (isAtkFrame) 1 % sprites.watchmanFrames.size else animIdx % sprites.watchmanFrames.size]
                 EnemyType.SHRIEKER -> sprites.wretchFrames[((e.animTime * 7f).toInt()) % sprites.wretchFrames.size]
                 EnemyType.BRUTE -> sprites.acolyteFrames[if (isAtkFrame) 1 % sprites.acolyteFrames.size else animIdx % sprites.acolyteFrames.size]
+                EnemyType.CRAWLING_HUSK -> sprites.huskFrames[animIdx % sprites.huskFrames.size]
+                EnemyType.BELLBORNE_ACOLYTE -> sprites.acolyteFrames[animIdx % sprites.acolyteFrames.size]
                 EnemyType.BOSS_ALDRIC -> sprites.jailerFrames[if (isAtkFrame) 1 % sprites.jailerFrames.size else 0]
             }
             val drawH = when (e.type) {
@@ -866,6 +868,8 @@ class GameRenderer(context: Context) {
                 EnemyType.HALBERDIER -> 94f
                 EnemyType.SHRIEKER -> 68f
                 EnemyType.STALKER -> 62f
+                EnemyType.CRAWLING_HUSK -> 40f
+                EnemyType.BELLBORNE_ACOLYTE -> 94f
             }
             val aspect = bmp.width.toFloat() / bmp.height.coerceAtLeast(1).toFloat()
             val drawW = (drawH * aspect).coerceIn(48f, 165f)

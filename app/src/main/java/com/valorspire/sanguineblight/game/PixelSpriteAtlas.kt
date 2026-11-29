@@ -94,6 +94,9 @@ class PixelSpriteAtlas(private val context: Context) {
         if (type == EnemyType.BOSS_JAILER) {
             jailerPreviewFrame(state, elapsed, height)?.let { return it }
         }
+        if (type == EnemyType.CRAWLING_HUSK || type == EnemyType.BELLBORNE_ACOLYTE) {
+            additionalEnemyFrame(type, state, elapsed, height)?.let { return it }
+        }
         val idle = findClip("enemy/$key/idle", 24f, true) ?: return null
         return sampleClip(idle, elapsed, null, height)
     }
@@ -123,6 +126,28 @@ class PixelSpriteAtlas(private val context: Context) {
     }
 
     private data class JailerSpan(val start: Int, val count: Int, val looping: Boolean, val poseRate: Float)
+
+    // Compact recovered poses; the full resolution imported clips override these.
+    private val additionalEnemyFrames by lazy {
+        val atlas = loadAsset("sprites/enemy/additional_enemy_preview.png")
+        if (atlas == null || atlas.width != 240 || atlas.height != 160) emptyList<Bitmap>()
+        else List(17) { i -> Bitmap.createBitmap(atlas, i % 5 * 48, i / 5 * 40, 48, 40) }
+    }
+
+    private fun additionalEnemyFrame(type: EnemyType, state: String, elapsed: Float, height: Float): PlayerFrame? {
+        if (additionalEnemyFrames.size != 17) return null
+        val husk = type == EnemyType.CRAWLING_HUSK
+        val offset = if (husk) 0 else 8
+        val idleCount = if (husk) 2 else 3
+        val span = when (state) {
+            "move", "approach", "patrol" -> JailerSpan(offset + idleCount, 3, true, 8f)
+            "attack" -> JailerSpan(offset + idleCount + 3, 3, false, 12f)
+            else -> JailerSpan(offset, idleCount, true, 8f)
+        }
+        val step = (elapsed.coerceAtLeast(0f) * span.poseRate).toInt()
+        val index = span.start + if (span.looping) step % span.count else step.coerceAtMost(span.count - 1)
+        return PlayerFrame(additionalEnemyFrames[index], 19.2f, 32.65f, height / 19f)
+    }
 
     private fun sampleClip(clip: Clip, elapsed: Float, progress: Float?, height: Float): PlayerFrame? {
         val count = clip.paths.size
