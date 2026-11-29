@@ -89,10 +89,40 @@ class PixelSpriteAtlas(private val context: Context) {
     fun enemyFrame(type: EnemyType, state: String, elapsed: Float, fps: Float,
                    loop: Boolean, height: Float): PlayerFrame? {
         val key = type.name.lowercase(java.util.Locale.ROOT)
-        val clip = findClip("enemy/$key/$state", fps, loop)
-            ?: findClip("enemy/$key/idle", 24f, true) ?: return null
-        return sampleClip(clip, elapsed, null, height)
+        val exact = findClip("enemy/$key/$state", fps, loop)
+        if (exact != null) return sampleClip(exact, elapsed, null, height)
+        if (type == EnemyType.BOSS_JAILER) {
+            jailerPreviewFrame(state, elapsed, height)?.let { return it }
+        }
+        val idle = findClip("enemy/$key/idle", 24f, true) ?: return null
+        return sampleClip(idle, elapsed, null, height)
     }
+
+    // Twelve original poses from the Chapter I board, not replicated frames.
+    // Full-resolution individual PNG clips take priority whenever installed.
+    private val jailerPreviewAtlas by lazy { loadAsset("sprites/enemy/jailer_preview_atlas.png") }
+    private val jailerPreviewFrames by lazy {
+        val atlas = jailerPreviewAtlas
+        if (atlas == null || atlas.width != 320 || atlas.height != 192) emptyList<Bitmap>()
+        else List(12) { i -> Bitmap.createBitmap(atlas, i % 4 * 80, i / 4 * 64, 80, 64) }
+    }
+
+    private fun jailerPreviewFrame(state: String, elapsed: Float, height: Float): PlayerFrame? {
+        if (jailerPreviewFrames.size != 12) return null
+        val (start, count, looping, poseRate) = when (state) {
+            "move", "approach", "patrol" -> JailerSpan(2, 2, true, 8f)
+            "attack" -> JailerSpan(4, 3, false, 12f)
+            "windup", "feint_pause" -> JailerSpan(7, 3, false, 8f)
+            "hurt", "staggered" -> JailerSpan(10, 2, false, 10f)
+            else -> JailerSpan(0, 2, true, 6f)
+        }
+        val step = (elapsed.coerceAtLeast(0f) * poseRate).toInt()
+        val index = start + if (looping) step % count else step.coerceAtMost(count - 1)
+        return PlayerFrame(jailerPreviewFrames[index], 32f, 55f, height / 32f,
+            effectsBaked = state == "attack")
+    }
+
+    private data class JailerSpan(val start: Int, val count: Int, val looping: Boolean, val poseRate: Float)
 
     private fun sampleClip(clip: Clip, elapsed: Float, progress: Float?, height: Float): PlayerFrame? {
         val count = clip.paths.size
