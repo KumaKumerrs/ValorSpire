@@ -1,0 +1,11 @@
+{
+  "fps": 60,
+  "loop": false,
+  "anchorX": 120,
+  "anchorY": 220,
+  "bodyHeight": 128,
+  "equipmentBaked": true,
+  "shieldBaked": false,
+  "effectsBaked": true,
+  "holdFrames": 1
+}

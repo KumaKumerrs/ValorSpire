@@ -1,0 +1,12 @@
+{
+  "fps": 24,
+  "loop": true,
+  "anchorX": 120,
+  "anchorY": 220,
+  "bodyHeight": 128,
+  "equipmentBaked": true,
+  "shieldBaked": false,
+  "effectsBaked": false,
+  "holdFrames": 3,
+  "proceduralMotion": true
+}
