@@ -9,20 +9,16 @@ extends CharacterBody2D
 @export var coyote_seconds: float = 0.10
 @export var buffer_seconds: float = 0.12
 
-# Start index, distinct pose count, poses per second, loop.
-const CLIPS = {
-    "idle": [0, 6, 8.0, true], "walk": [6, 6, 10.0, true],
-    "run": [12, 6, 14.0, true], "jump": [18, 4, 12.0, false],
-    "fall": [22, 2, 10.0, false], "land": [24, 2, 16.0, false]
-}
+const IdleAnimator = preload("res://scripts/celandine_animator.gd")
+const CHARACTER_NAME := "Celandine"
 @onready var visual: Node2D = $Visual
 @onready var sprite: Sprite2D = $Visual/Sprite
 var animation_state: String = "idle"
 var frame_index: int = 0
 var hd_art: bool = false
-var _atlas: AtlasTexture
-var _cell: int = 40
-var _clock: float = 0.0
+var animator = IdleAnimator.new()
+var idle_pose_count: int = 12
+var _motion: String = "idle"
 var _coyote: float = 0.0
 var _buffer: float = 0.0
 var _land: float = 0.0
@@ -33,22 +29,18 @@ func _ready() -> void:
     _bind("move_right", [KEY_D, KEY_RIGHT])
     _bind("sprint", [KEY_SHIFT])
     _bind("jump", [KEY_SPACE])
-    var texture: Texture2D = preload("res://assets/movement.png")
-    if ResourceLoader.exists("res://assets/movement_hd.png"):
-        var candidate = load("res://assets/movement_hd.png")
-        if candidate is Texture2D and candidate.get_size() == Vector2(1344, 1120):
-            texture = candidate
-            _cell = 224
-            hd_art = true
-    _atlas = AtlasTexture.new()
-    _atlas.atlas = texture
-    _atlas.filter_clip = true
-    sprite.texture = _atlas
-    # Match the same body size and floor anchor for both atlas resolutions.
-    var ratio: float = float(_cell) / 224.0
-    sprite.offset = Vector2(-112, -188) * ratio
-    sprite.scale = Vector2.ONE * (112.0 / (128.0 * ratio))
-    _show_frame(0)
+    animator.setup(sprite)
+    hd_art = animator.hd_art
+    animation_state = animator.state
+
+func _process(delta: float) -> void:
+    animator.advance(_motion, delta)
+    animation_state = animator.state
+    frame_index = animator.frame_index
+    idle_pose_count = 24 if animation_state == "idle_2" else 12 if animation_state == "idle_1" else 1
+
+func preview_sway() -> void:
+    animator.start_sway()
 
 func _bind(action: StringName, keys: Array) -> void:
     if not InputMap.has_action(action):
@@ -90,22 +82,7 @@ func _physics_process(delta: float) -> void:
         next = "land"
     elif absf(velocity.x) > 8.0:
         next = "run" if absf(velocity.x) > walk_speed + 15.0 else "walk"
-    _advance_animation(next, delta)
-
-func _advance_animation(next: String, delta: float) -> void:
-    if animation_state != next:
-        animation_state = next
-        _clock = 0.0
-    else:
-        _clock += delta
-    var clip: Array = CLIPS[animation_state]
-    var count: int = clip[1]
-    var index: int = int(_clock * float(clip[2]))
-    frame_index = index % count if clip[3] else mini(index, count - 1)
-    _show_frame(int(clip[0]) + frame_index)
-
-func _show_frame(index: int) -> void:
-    _atlas.region = Rect2((index % 6) * _cell, floori(float(index) / 6.0) * _cell, _cell, _cell)
+    _motion = next
 
 func reset_player() -> void:
     position = Vector2(0, -1)
@@ -113,10 +90,11 @@ func reset_player() -> void:
     _buffer = 0.0
     _coyote = 0.0
     _land = 0.0
-    _clock = 0.0
+    _motion = "idle"
     _facing = 1.0
     visual.scale.x = 1.0
-    animation_state = "idle"
+    animator.reset()
+    animation_state = animator.state
     frame_index = 0
-    _show_frame(0)
+    idle_pose_count = 12
     $Camera2D.reset_smoothing()

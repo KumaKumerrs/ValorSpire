@@ -1,22 +1,16 @@
-# ValorSpire — Windows movement lab (Phase 0)
+# ValorSpire — Celandine movement lab
 
-Clean standalone Godot 4.4 project. No Android dependencies. Open `project.godot` with Godot 4.4 or compatible Godot 4.x and press F5 (project). The Windows export preset produces an x86-64 Windows executable with an embedded PCK; install matching Godot export templates first.
+Godot 4.4 Windows prototype. Open project.godot and press F5. No Android dependencies. Infinite blank horizontal physics plane; no enemies, combat or equipment.
 
-## Scope
-A single unarmed Seraphina character, an infinite flat physics plane, blank background, smooth camera, acceleration/deceleration, variable-height jump, jump buffering and coyote time. No enemies, equipment, combat, stats, menus, or level assets. The optional ground ticks and readout are hidden by default.
+## Controls
+A/D or arrows: walk. Shift: run. Space: variable-height jump. I: preview the secondary idle. R: reset. F2: grid, F3: diagnostics, F11: fullscreen.
 
-| Control | Action |
-|---|---|
-| A / D or left / right | Walk |
-| Hold Shift | Run |
-| Space | Jump (release early for a shorter jump) |
-| R | Reset position |
-| F2 | Toggle ground reference marks |
-| F3 | Toggle debug readout |
-| F11 | Toggle fullscreen |
+## Character and animations
+The protagonist is Celandine. The two approved idle sequences use 12 original breathing poses over 3 seconds and 24 original sway poses over 7 seconds, automatically alternating after 6 seconds of uninterrupted rest. Movement and jumping immediately interrupt the sway. The character retains the new outfit during movement; walk, run and jump artwork still needs to be authored for Celandine, so those states temporarily show a neutral pose.
 
-## Artwork
-26 recovered unarmed poses: 6 idle, 6 walk, 6 run, 4 jump, 2 fall, 2 land. No artificially duplicated frames. `assets/movement.png` is a compact 40px-cell atlas. The downloadable source package also includes `assets/movement_hd.png` (224px-cell atlas), automatically preferred if present. Both use identical cell ordering and anchors. Source artwork is inherited from earlier character sheets, not new animation. The 60 Hz physics/rendering target does not imply 60 unique poses per action.
+Both clips share a fixed boot anchor and a common palette. The compact atlas contains the same 36 source poses in a 6x6 grid. The HD package contains 192x320 cells and an optional motion-flow texture, providing alpha-aware motion interpolation between adjacent poses. The renderer samples interpolation every display frame rather than inventing extra drawn poses. Target is 60 FPS, not a measured device guarantee. In the compact fallback, alpha-aware interpolation is used without flow. Cross-clip transitions blend over 0.18 seconds. No gameplay physics are changed.
 
-## Testing
-On Windows, open with Godot, press F5, toggle F2/F3 and walk/run in both directions, jump repeatedly, resize the window and test reset. Move beyond 8192 pixels in either direction to exercise origin rebasing. Verify feet align with the floor, motion remains responsive and no seams or unintended weapon images appear. Device/runtime verification is still required.
+Place celandine_idle_hd.png and celandine_flow.png in assets/ to enable full-quality playback automatically. The old movement atlas is retained in Git history and is not used by this character.
+
+## Verification
+Run Godot headless asset import and tests/smoke.gd. On Windows, check visual transitions, clipping, actual FPS, and boot alignment. Export Windows Desktop after installing matching export templates.

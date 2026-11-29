@@ -17,10 +17,10 @@ func _physics_process(_delta: float) -> void:
 func _process(_delta: float) -> void:
     queue_redraw()
     if readout.visible:
-        var count: int = player.CLIPS[player.animation_state][1]
-        readout.text = "MOVEMENT LAB   |   FPS %d\n%s  %d/%d   |   X %.0f   |   Speed %.0f\n%s atlas   |   F2 grid   F3 debug   R reset" % [
+        var count: int = player.idle_pose_count
+        readout.text = "CELANDINE / MOVEMENT LAB   |   FPS %d\n%s  %d/%d   |   X %.0f   |   Speed %.0f\n%s atlas   |   I sway   F2 grid   F3 debug   R reset" % [
             Engine.get_frames_per_second(), player.animation_state, player.frame_index + 1, count,
-            distance_origin + player.position.x, absf(player.velocity.x), "HD" if player.hd_art else "Compact"]
+            distance_origin + player.position.x, absf(player.velocity.x), ("HD + flow" if player.animator.has_flow else "HD") if player.hd_art else "Compact"]
 
 func _draw() -> void:
     if not is_instance_valid(player):
@@ -45,6 +45,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
                 show_grid = not show_grid
             KEY_F3:
                 readout.visible = not readout.visible
+            KEY_I:
+                player.preview_sway()
             KEY_R:
                 distance_origin = 0.0
                 player.reset_player()
