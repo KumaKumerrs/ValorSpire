@@ -20,7 +20,7 @@ func _process(_delta: float) -> void:
         var count: int = player.idle_pose_count
         readout.text = "CELANDINE / MOVEMENT LAB   |   FPS %d\n%s  %d/%d   |   X %.0f   |   Speed %.0f\n%s atlas   |   I sway   F2 grid   F3 debug   R reset" % [
             Engine.get_frames_per_second(), player.animation_state, player.frame_index + 1, count,
-            distance_origin + player.position.x, absf(player.velocity.x), "Unified HD"]
+            distance_origin + player.position.x, absf(player.velocity.x), "48-sample gait" if player.animation_state in ["walk", "run"] else "Continuous idle"]
 
 func _draw() -> void:
     if not is_instance_valid(player):

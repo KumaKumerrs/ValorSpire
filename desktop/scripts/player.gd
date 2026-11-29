@@ -1,9 +1,9 @@
 extends CharacterBody2D
 
-@export var walk_speed: float = 96.0
-@export var run_speed: float = 160.0
-@export var acceleration: float = 2200.0
-@export var deceleration: float = 2500.0
+@export var walk_speed: float = 58.0
+@export var run_speed: float = 96.0
+@export var acceleration: float = 900.0
+@export var deceleration: float = 1100.0
 @export var gravity: float = 1600.0
 @export var jump_speed: float = 640.0
 @export var coyote_seconds: float = 0.10
@@ -60,8 +60,8 @@ func _physics_process(delta: float) -> void:
     var running: bool = Input.is_action_pressed("sprint")
     var target: float = axis * (run_speed if running else walk_speed)
     velocity.x = move_toward(velocity.x, target, (acceleration if axis != 0.0 else deceleration) * delta)
-    if axis != 0.0:
-        _facing = signf(axis)
+    if absf(velocity.x) > 1.0:
+        _facing = signf(velocity.x)
         visual.scale.x = _facing
     if not grounded:
         velocity.y += gravity * delta
@@ -80,7 +80,7 @@ func _physics_process(delta: float) -> void:
         next = "jump" if velocity.y < 0.0 else "fall"
     elif _land > 0.0:
         next = "land"
-    elif absf(velocity.x) > 8.0:
+    elif absf(velocity.x) > 1.0:
         next = "run" if absf(velocity.x) > walk_speed + 15.0 else "walk"
     _motion = next
 
