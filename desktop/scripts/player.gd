@@ -1,7 +1,7 @@
 extends CharacterBody2D
 
-@export var walk_speed: float = 220.0
-@export var run_speed: float = 360.0
+@export var walk_speed: float = 96.0
+@export var run_speed: float = 160.0
 @export var acceleration: float = 2200.0
 @export var deceleration: float = 2500.0
 @export var gravity: float = 1600.0
@@ -34,10 +34,10 @@ func _ready() -> void:
     animation_state = animator.state
 
 func _process(delta: float) -> void:
-    animator.advance(_motion, delta)
+    animator.advance(_motion, delta, absf(velocity.x))
     animation_state = animator.state
     frame_index = animator.frame_index
-    idle_pose_count = 24 if animation_state == "idle_2" else 12 if animation_state == "idle_1" else 1
+    idle_pose_count = 24 if animation_state in ["idle_2", "walk", "run"] else 12 if animation_state == "idle_1" else 1
 
 func preview_sway() -> void:
     animator.start_sway()
