@@ -12,6 +12,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     @Volatile private var running = false
     private var gameThread: Thread? = null
     private val lock = Any()
+    @Volatile private var showPerformance = false
+    private var lastF3Down = false
 
     init {
         holder.addCallback(this)
@@ -63,6 +65,12 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         var lastTimeNs = System.nanoTime()
         val fixedDt = 1f / 60f
         var accumulator = 0f
+        var sampleStart = lastTimeNs
+        var renderedFrames = 0
+        var updateSteps = 0
+        var longestFrameNs = 0L
+        var slowFrames = 0
+        var frameStats = "Measuring..."
 
         while (running) {
             val nowNs = System.nanoTime()
@@ -76,6 +84,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                     world.update(fixedDt)
                     accumulator -= fixedDt
                     steps++
+                    updateSteps++
                 }
             }
 
@@ -93,10 +102,12 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 try {
                     synchronized(lock) {
                         renderer.render(canvas, world, width, height)
+                        if (showPerformance) renderer.renderPerformance(canvas, width, height, frameStats)
                     }
                 } finally {
                     try {
                         holder.unlockCanvasAndPost(canvas)
+                        renderedFrames++
                     } catch (_: Throwable) {
                     }
                 }
@@ -104,7 +115,25 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
 
             // Nanosecond frame pacing: target 60 presented frames per second.
             // Simulation remains fixed at 60Hz, even when rendering overruns.
-            val remainingNs = 16_666_667L - (System.nanoTime() - nowNs)
+            val workNs = System.nanoTime() - nowNs
+            val intervalNs = (frameDt * 1_000_000_000).toLong()
+            longestFrameNs = maxOf(longestFrameNs, intervalNs)
+            if (intervalNs > 25_000_000L) slowFrames++
+            val sampleNs = System.nanoTime() - sampleStart
+            if (sampleNs >= 1_000_000_000L) {
+                val seconds = sampleNs / 1_000_000_000.0
+                val runtime = Runtime.getRuntime()
+                val heapMiB = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024)
+                frameStats = String.format(java.util.Locale.US, "FPS %.1f | SIM %.1f | max %.1f ms | slow %d | heap %d MiB",
+                    renderedFrames / seconds, updateSteps / seconds, longestFrameNs / 1_000_000.0, slowFrames, heapMiB)
+                android.util.Log.d("ValorSpirePerf", frameStats)
+                sampleStart = System.nanoTime()
+                renderedFrames = 0
+                updateSteps = 0
+                longestFrameNs = 0L
+                slowFrames = 0
+            }
+            val remainingNs = 16_666_667L - workNs
             if (remainingNs > 0L) {
                 try {
                     Thread.sleep(remainingNs / 1_000_000L, (remainingNs % 1_000_000L).toInt())
@@ -123,12 +152,21 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
 
     fun onHardwareKeyDown(keyCode: Int): Boolean {
         synchronized(lock) {
+            if (keyCode == android.view.KeyEvent.KEYCODE_F3) {
+                if (!lastF3Down) showPerformance = !showPerformance
+                lastF3Down = true
+                return true
+            }
             return world.input.onKeyDown(keyCode)
         }
     }
 
     fun onHardwareKeyUp(keyCode: Int): Boolean {
         synchronized(lock) {
+            if (keyCode == android.view.KeyEvent.KEYCODE_F3) {
+                lastF3Down = false
+                return true
+            }
             return world.input.onKeyUp(keyCode)
         }
     }
