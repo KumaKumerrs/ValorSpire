@@ -232,12 +232,12 @@ class PixelSpriteAtlas(private val context: Context) {
             for (y in 0 until h) {
                 val v = (frame.anchorY - y) / sourceHeight
                 for (x in 0 until w) {
-                    if (x >= frame.anchorX - sourceHeight * 0.22f) continue
+                    if (x >= frame.anchorX - sourceHeight * 0.08f) continue
                     val i = y * w + x
                     if (v in 0.58f..1.04f) {
                         hair[i] = body[i]
                         body[i] = 0
-                    } else if (v in 0.12f..0.46f) {
+                    } else if (v in 0.14f..0.46f) {
                         cloth[i] = body[i]
                         body[i] = 0
                     }
@@ -280,7 +280,7 @@ class PixelSpriteAtlas(private val context: Context) {
                     val i = y * w + x
                     val c = pixels[i]
                     if (Color.alpha(c) == 0) continue
-                    if (x < edge + fray && x < frame.anchorX - sourceHeight * 0.29f) {
+                    if (x < edge + fray && x < frame.anchorX - sourceHeight * 0.18f) {
                         pixels[i] = 0
                     } else {
                         val shade = 1f - tier * 0.075f

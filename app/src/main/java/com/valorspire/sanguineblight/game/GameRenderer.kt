@@ -500,7 +500,7 @@ class GameRenderer(context: Context) {
             val pin = (heightAboveFeet * 4f).coerceIn(0f, 1f)
             for (col in 0..clothMeshSize) {
                 val x = bmp.width * col.toFloat() / clothMeshSize
-                val trailing = ((frame.anchorX - x - bodyHeight * 0.22f) / (bodyHeight * 0.48f)).coerceIn(0f, 1f)
+                val trailing = ((frame.anchorX - x - bodyHeight * 0.08f) / (bodyHeight * 0.48f)).coerceIn(0f, 1f)
                 val hairBand = ((heightAboveFeet - 0.55f) * 9f).coerceIn(0f, 1f)
                 val clothBand = ((0.47f - heightAboveFeet) * 10f).coerceIn(0f, 1f)
                 val hairWeight = if (layer == 0 || layer == 1) trailing * hairBand * pin else 0f

@@ -47,6 +47,31 @@ Suggested art targets: idle 24, run 16–24, jump/fall 24–36, short actions 12
 
 Decoded new frames are cached with a 32 MiB LRU limit; this is not a total app memory limit. Test first-use decoding and frame pacing on target devices. Keep nearest-neighbor rendering and separate effects where practical.
 
-## Verification pending
+## Layered hair and dress
 
-No new PNGs were added in this implementation. Verify Android compilation, actual frame playback, consistent silhouette scale, left/right mirroring, anchor positions, missing-file fallback, and memory usage. Existing one-frame actions remain one-frame until real assets are imported. Crouch, cute idle, explicit landing, double/wall-jump transitions, held guard, heavy-charge and rusted-sword progression need further assets/state integration. Existing enemy animation logic is not changed.
+For fully authored rear layers, set `"separateLayers": true` in the clip metadata.
+Each `frame_000.png` is the body, including all core outfit coverage, with
+`hair_000.png` and `cloth_000.png` on the exact same transparent canvas.
+Repeat for every frame. The rear layers are drawn first and deformed using
+independent motion waves with pinned attachment edges. The body retains the
+original anchor. The importer and CI validator require matching layer sets.
+Do not remove hair/cloth from the core body unless the corresponding layer
+contains the removed pixels.
+
+The 12 compact prologue poses on main and the full-resolution unarmed idle
+and limp clips automatically separate conservative rear regions. This is
+approximate segmentation, not hand-authored layered artwork.
+For other poses supply actual layers or authored damage-tier clips.
+Clothing-only fray fallback changes the rear fabric layer; the core body
+and hair pixels are untouched. Existing HP thresholds (75%, 50%, 25%) select
+the visual damage tier. Authored `damage_1`, `damage_2`, `damage_3` clips
+override procedural wear.
+
+## Verification
+
+The compact prologue atlas contains 6 idle and 6 limp poses. Full-resolution
+individual clips override it. The 24–60 FPS engine and continuous motion
+do not constitute 24–60 independently drawn poses. The 336-frame external
+import pack is not yet committed; run the installer to add it. Complete
+weapon-specific action art, fully authored layers on all states, and real
+device performance/visual testing are still outstanding.

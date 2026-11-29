@@ -9,7 +9,7 @@ import struct
 import zipfile
 
 ROOT = Path('app/src/main/assets/sprites')
-CLIP = re.compile(r'^(?:player|enemy)/[a-z0-9_]+(?:/[a-z0-9_]+)+/(?:clip\.json|frame_\d+\.png)$')
+CLIP = re.compile(r'^(?:player|enemy)/[a-z0-9_]+(?:/[a-z0-9_]+)+/(?:clip\.json|(?:frame|hair|cloth)_\d+\.png)$')
 
 def inspect_pack(archive):
     groups = {}
@@ -50,6 +50,20 @@ def inspect_pack(archive):
         if len(dims) != 1 or len(hashes) != len(frames):
             raise ValueError(f'{key}: inconsistent canvas or byte-identical frames')
         w, h = next(iter(dims))
+        layers = {n for n in files if n.startswith(('hair_', 'cloth_'))}
+        expected = {prefix + n[6:] for n in frames for prefix in ('hair_', 'cloth_')}
+        if meta.get('separateLayers', False):
+            if layers != expected:
+                raise ValueError(f'{key}: requires one hair and cloth layer for every body frame')
+            for name in layers:
+                data = files[name]
+                if len(data) < 33 or data[:8] != b'\x89PNG\r\n\x1a\n' or data[12:16] != b'IHDR':
+                    raise ValueError(f'{key}/{name}: invalid layer PNG')
+                lw, lh, depth, color = struct.unpack('>IIBB', data[16:26])
+                if (lw, lh) != (w, h) or color not in (4, 6):
+                    raise ValueError(f'{key}/{name}: layer must match body canvas and have alpha')
+        elif layers:
+            raise ValueError(f'{key}: layer files require separateLayers=true')
         if not (0 <= float(meta['anchorX']) <= w and 0 <= float(meta['anchorY']) <= h and 0 < float(meta['bodyHeight']) <= h):
             raise ValueError(f'{key}: anchor or body height outside canvas')
         count += len(frames)

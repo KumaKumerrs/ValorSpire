@@ -45,6 +45,20 @@ for meta_path in sorted(ROOT.rglob("clip.json")):
         if len(dims) != 1:
             raise ValueError("inconsistent frame canvas dimensions")
         w, h = next(iter(dims))
+        layers = {p.name for p in folder.glob("*.png") if p.name.startswith(("hair_", "cloth_"))}
+        expected = {prefix + f.name[6:] for f in frames for prefix in ("hair_", "cloth_")}
+        if meta.get("separateLayers", False):
+            if layers != expected:
+                raise ValueError("missing or extra hair/cloth layers")
+            for name in layers:
+                data = (folder / name).read_bytes()
+                if len(data) < 33 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+                    raise ValueError(f"invalid layer PNG: {name}")
+                lw, lh, depth, color = struct.unpack(">IIBB", data[16:26])
+                if (lw, lh) != (w, h) or color not in (4, 6):
+                    raise ValueError(f"layer canvas/alpha mismatch: {name}")
+        elif layers:
+            raise ValueError("layer PNGs require separateLayers=true")
         ax, ay = float(meta["anchorX"]), float(meta["anchorY"])
         body = float(meta["bodyHeight"])
         if not 0 <= ax <= w or not 0 <= ay <= h or not 0 < body <= h:
