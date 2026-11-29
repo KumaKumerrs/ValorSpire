@@ -104,6 +104,21 @@ class GameRenderer(context: Context) {
         canvas.restore()
     }
 
+    // Optional performance overlay; Android Logcat also receives the same metrics.
+    private val perfPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    fun renderPerformance(canvas: Canvas, viewW: Int, viewH: Int, stats: String) {
+        if (viewW <= 0 || viewH <= 0) return
+        canvas.save()
+        canvas.scale(viewW / GameConfig.VIEW_W, viewH / GameConfig.VIEW_H)
+        perfPaint.color = Color.argb(220, 12, 10, 18)
+        canvas.drawRoundRect(12f, 10f, 900f, 48f, 5f, 5f, perfPaint)
+        perfPaint.color = Color.WHITE
+        perfPaint.textSize = 18f
+        perfPaint.typeface = Typeface.MONOSPACE
+        canvas.drawText(stats, 24f, 35f, perfPaint)
+        canvas.restore()
+    }
+
     private fun renderTitleScreen(canvas: Canvas, world: GameWorld) {
         sprites.titleBg?.let { bg ->
             bgDst.set(0f, 0f, GameConfig.VIEW_W, GameConfig.VIEW_H)
