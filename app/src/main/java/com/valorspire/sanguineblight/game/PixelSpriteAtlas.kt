@@ -23,14 +23,16 @@ class PixelSpriteAtlas(private val context: Context) {
         val bitmap: Bitmap, val anchorX: Float, val anchorY: Float,
         val scale: Float, val equipmentBaked: Boolean = false,
         val shieldBaked: Boolean = false, val effectsBaked: Boolean = false,
-        val proceduralMotion: Boolean = false
+        val proceduralMotion: Boolean = false,
+        val hairLayer: Bitmap? = null, val clothLayer: Bitmap? = null
     )
 
     private data class Clip(
         val paths: List<String>, val fps: Float, val loop: Boolean, val holdFrames: Int,
         val anchorX: Float, val anchorY: Float, val bodyHeight: Float,
         val equipmentBaked: Boolean, val shieldBaked: Boolean, val effectsBaked: Boolean,
-        val proceduralMotion: Boolean
+        val proceduralMotion: Boolean, val separateLayers: Boolean,
+        val autoSeparate: Boolean
     )
 
     private val clips = HashMap<String, Clip?>()
@@ -61,7 +63,9 @@ class PixelSpriteAtlas(private val context: Context) {
                     meta.optBoolean("equipmentBaked", false),
                     meta.optBoolean("shieldBaked", false),
                     meta.optBoolean("effectsBaked", false),
-                    meta.optBoolean("proceduralMotion", false))
+                    meta.optBoolean("proceduralMotion", false),
+                    meta.optBoolean("separateLayers", false),
+                    key == "player/unarmed/idle" || key == "player/unarmed/limp")
             }
         } catch (_: Exception) { null }
         clips[key] = clip
@@ -82,8 +86,17 @@ class PixelSpriteAtlas(private val context: Context) {
         val shared = if (allowShared && exact == null)
             findClip("player/$sharedKey/$state", fps, loop)
                 ?.takeUnless { it.equipmentBaked || it.shieldBaked } else null
-        val clip = exact ?: shared ?: return null
-        return sampleClip(clip, elapsed, progress, 76f)
+        val clip = exact ?: shared
+        if (clip != null) return sampleClip(clip, elapsed, progress, 76f)
+        if (loadout.contains("/damage_")) return null
+        // Neutral full-resolution movement may be used with a separate equipment overlay.
+        val neutralState = if (state == "weak_idle" || state == "cute_idle") "idle" else state
+        if (neutralState in setOf("idle", "limp", "walk", "run", "jump", "fall", "land", "dash", "wall_jump", "double_jump", "low_hp_idle", "hurt", "knockback")) {
+            val neutral = findClip("player/unarmed/$neutralState", fps, loop)
+            if (neutral != null && !neutral.equipmentBaked && !neutral.shieldBaked)
+                sampleClip(neutral, elapsed, progress, 76f)?.let { return it }
+        }
+        return prologuePreviewFrame(state, elapsed)
     }
 
     fun enemyFrame(type: EnemyType, state: String, elapsed: Float, fps: Float,
@@ -158,12 +171,127 @@ class PixelSpriteAtlas(private val context: Context) {
             if (clip.loop) frame % count else frame.coerceIn(0, count - 1)
         }
         val path = clip.paths[index]
-        val bmp = frameCache.get(path) ?: loadAsset(path)?.also { frameCache.put(path, it) } ?: return null
+        val bmp = cachedBitmap(path) ?: return null
         val ax = if (clip.anchorX >= 0f) clip.anchorX else bmp.width * 0.5f
         val ay = if (clip.anchorY >= 0f) clip.anchorY else bmp.height * 0.875f
         val bodyHeight = if (clip.bodyHeight > 0f) clip.bodyHeight else bmp.height * 0.60f
-        return PlayerFrame(bmp, ax, ay, height / bodyHeight,
+        val frame = PlayerFrame(bmp, ax, ay, height / bodyHeight,
             clip.equipmentBaked, clip.shieldBaked, clip.effectsBaked, clip.proceduralMotion)
+        if (clip.separateLayers) {
+            val hair = cachedBitmap(path.replace("/frame_", "/hair_")) ?: return null
+            val cloth = cachedBitmap(path.replace("/frame_", "/cloth_")) ?: return null
+            if (hair.width != bmp.width || hair.height != bmp.height || cloth.width != bmp.width || cloth.height != bmp.height) return null
+            return frame.copy(hairLayer = hair, clothLayer = cloth)
+        }
+        return if (clip.autoSeparate && !clip.equipmentBaked && !clip.effectsBaked) splitTrailingLayers(frame) else frame
+    }
+
+    private fun cachedBitmap(path: String): Bitmap? =
+        frameCache.get(path) ?: loadAsset(path)?.also { frameCache.put(path, it) }
+
+    private val prologueFrames by lazy {
+        val bmp = loadAsset("sprites/player/prologue_preview.png")
+        if (bmp == null || bmp.width != 288 || bmp.height != 96) emptyList<Bitmap>()
+        else List(12) { i -> Bitmap.createBitmap(bmp, i % 6 * 48, i / 6 * 48, 48, 48) }
+    }
+
+    private fun prologuePreviewFrame(state: String, elapsed: Float): PlayerFrame? {
+        if (prologueFrames.size != 12) return null
+        val offset = when (state) {
+            "idle", "weak_idle", "cute_idle", "low_hp_idle" -> 0
+            "limp" -> 6
+            else -> return null
+        }
+        val i = (elapsed.coerceAtLeast(0f) * 8f).toInt() % 6 + offset
+        // Source 224px square cropped at (8,32), resized to 48px.
+        val unit = 48f / 224f
+        return splitTrailingLayers(PlayerFrame(prologueFrames[i], 112f * unit, 188f * unit,
+            76f / (128f * unit), proceduralMotion = true))
+    }
+
+    private data class LayerKey(val bitmap: Bitmap, val x: Float, val y: Float, val scale: Float)
+    private data class SplitLayers(val body: Bitmap, val hair: Bitmap, val cloth: Bitmap)
+    private val splitCache = object : android.util.LruCache<LayerKey, SplitLayers>(8 * 1024 * 1024) {
+        override fun sizeOf(key: LayerKey, value: SplitLayers): Int =
+            value.body.allocationByteCount + value.hair.allocationByteCount + value.cloth.allocationByteCount
+    }
+
+    // Split only known neutral rear-facing fabric/hair regions. All source pixels
+    // are retained exactly once; core outfit, face, hands and boots stay on body.
+    private fun splitTrailingLayers(frame: PlayerFrame): PlayerFrame {
+        val bmp = frame.bitmap
+        val key = LayerKey(bmp, frame.anchorX, frame.anchorY, frame.scale)
+        val layers = splitCache.get(key) ?: run {
+            val w = bmp.width
+            val h = bmp.height
+            val body = IntArray(w * h)
+            bmp.getPixels(body, 0, w, 0, 0, w, h)
+            val hair = IntArray(w * h)
+            val cloth = IntArray(w * h)
+            val sourceHeight = 76f / frame.scale
+            for (y in 0 until h) {
+                val v = (frame.anchorY - y) / sourceHeight
+                for (x in 0 until w) {
+                    if (x >= frame.anchorX - sourceHeight * 0.22f) continue
+                    val i = y * w + x
+                    if (v in 0.58f..1.04f) {
+                        hair[i] = body[i]
+                        body[i] = 0
+                    } else if (v in 0.12f..0.46f) {
+                        cloth[i] = body[i]
+                        body[i] = 0
+                    }
+                }
+            }
+            SplitLayers(Bitmap.createBitmap(body, w, h, Bitmap.Config.ARGB_8888),
+                Bitmap.createBitmap(hair, w, h, Bitmap.Config.ARGB_8888),
+                Bitmap.createBitmap(cloth, w, h, Bitmap.Config.ARGB_8888)).also { splitCache.put(key, it) }
+        }
+        return frame.copy(bitmap = layers.body, hairLayer = layers.hair, clothLayer = layers.cloth)
+    }
+
+    private data class WearKey(val bitmap: Bitmap, val stage: Int, val scale: Float)
+    private val wearCache = object : android.util.LruCache<WearKey, Bitmap>(4 * 1024 * 1024) {
+        override fun sizeOf(key: WearKey, value: Bitmap): Int = value.allocationByteCount
+    }
+
+    // Clothing-only degradation: small exterior frays and muted fabric tones.
+    // No pixels on the body or hair layer are altered. Authored damage clips
+    // take precedence over this procedural option.
+    fun wornFrame(frame: PlayerFrame, stage: Int): PlayerFrame {
+        val cloth = frame.clothLayer ?: return frame
+        if (stage <= 0) return frame
+        val tier = stage.coerceIn(1, 3)
+        val key = WearKey(cloth, tier, frame.scale)
+        val worn = wearCache.get(key) ?: run {
+            val w = cloth.width
+            val h = cloth.height
+            val pixels = IntArray(w * h)
+            cloth.getPixels(pixels, 0, w, 0, 0, w, h)
+            val sourceHeight = 76f / frame.scale
+            val maxFray = (sourceHeight * (0.018f + tier * 0.012f)).toInt().coerceAtLeast(1)
+            for (y in 0 until h) {
+                val v = (frame.anchorY - y) / sourceHeight
+                if (v !in 0.12f..0.42f) continue
+                val edge = (0 until w).firstOrNull { Color.alpha(pixels[y * w + it]) > 64 } ?: continue
+                val stripe = ((v * 26f).toInt() + 2) % 5
+                val fray = if (stripe < tier) maxFray else 0
+                for (x in edge until w) {
+                    val i = y * w + x
+                    val c = pixels[i]
+                    if (Color.alpha(c) == 0) continue
+                    if (x < edge + fray && x < frame.anchorX - sourceHeight * 0.29f) {
+                        pixels[i] = 0
+                    } else {
+                        val shade = 1f - tier * 0.075f
+                        pixels[i] = Color.argb(Color.alpha(c), (Color.red(c) * shade).toInt(),
+                            (Color.green(c) * shade).toInt(), (Color.blue(c) * shade).toInt())
+                    }
+                }
+            }
+            Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).also { wearCache.put(key, it) }
+        }
+        return frame.copy(clothLayer = worn)
     }
 
     fun legacyPlayerFrame(bitmap: Bitmap): PlayerFrame {

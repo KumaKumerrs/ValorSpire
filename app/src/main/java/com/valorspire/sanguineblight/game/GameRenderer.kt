@@ -30,7 +30,6 @@ class GameRenderer(context: Context) {
     }
     private val flashFilter = LightingColorFilter(Color.WHITE, Color.rgb(210, 210, 210))
     private val staggerFilter = LightingColorFilter(Color.rgb(255, 220, 120), Color.rgb(60, 42, 0))
-    private val dressHeavyFilter = LightingColorFilter(Color.rgb(255, 195, 205), Color.rgb(38, 6, 12))
     private val stoneTilePaint = Paint().apply {
         isAntiAlias = false
         isFilterBitmap = false
@@ -486,26 +485,32 @@ class GameRenderer(context: Context) {
 
     // Continuous secondary motion on legacy body art. Keep collision/feet anchored.
     private fun drawSecondaryMotion(canvas: Canvas, frame: PixelSpriteAtlas.PlayerFrame,
-                                    player: Player, state: String) {
+                                    player: Player, state: String, layer: Int = 0) {
         val bmp = frame.bitmap
         val speed = (abs(player.vx) / GameConfig.MOVE_SPEED).coerceIn(0f, 1f)
         val t = player.animTime
         val still = state in setOf("idle", "weak_idle", "low_hp_idle", "cute_idle", "block", "charge")
         val breath = sin((t * if (state == "low_hp_idle") 7f else 3.3f).toDouble()).toFloat()
         val crouch = if (state == "crouch" || state == "crouch_walk") 0.15f else 0f
+        val bodyHeight = 76f / frame.scale
         var i = 0
         for (row in 0..clothMeshSize) {
             val y = bmp.height * row.toFloat() / clothMeshSize
-            val heightAboveFeet = ((frame.anchorY - y) / 70f).coerceIn(0f, 1f)
+            val heightAboveFeet = ((frame.anchorY - y) / bodyHeight).coerceIn(0f, 1f)
             val pin = (heightAboveFeet * 4f).coerceIn(0f, 1f)
             for (col in 0..clothMeshSize) {
                 val x = bmp.width * col.toFloat() / clothMeshSize
-                val trailing = ((frame.anchorX - x - 8f) / 34f).coerceIn(0f, 1f)
-                val cloth = trailing * pin
-                val sway = sin((t * (4f + speed * 9f) + row * 0.58f).toDouble()).toFloat()
-                val dx = cloth * sway * (0.65f + speed * 2.1f)
-                val dy = cloth * sway * (0.4f + speed * 0.9f) +
-                    (if (still) breath * 0.85f * heightAboveFeet else 0f) +
+                val trailing = ((frame.anchorX - x - bodyHeight * 0.22f) / (bodyHeight * 0.48f)).coerceIn(0f, 1f)
+                val hairBand = ((heightAboveFeet - 0.55f) * 9f).coerceIn(0f, 1f)
+                val clothBand = ((0.47f - heightAboveFeet) * 10f).coerceIn(0f, 1f)
+                val hairWeight = if (layer == 0 || layer == 1) trailing * hairBand * pin else 0f
+                val clothWeight = if (layer == 0 || layer == 2) trailing * clothBand * pin else 0f
+                val hairWave = sin((t * (5f + speed * 8f) + row * 0.6f).toDouble()).toFloat()
+                val clothWave = sin((t * (3f + speed * 5f) + row * 0.85f - 0.8f).toDouble()).toFloat()
+                val dx = (hairWeight * hairWave * (0.8f + speed * 2.4f) +
+                    clothWeight * clothWave * (0.6f + speed * 1.9f)) / frame.scale
+                val dy = (hairWeight * hairWave * 0.8f + clothWeight * clothWave * 1.2f +
+                    (if (still) breath * 0.85f * heightAboveFeet else 0f)) / frame.scale +
                     (frame.anchorY - y) * crouch
                 clothMesh[i++] = (x - frame.anchorX + dx) * frame.scale
                 clothMesh[i++] = (y - frame.anchorY + dy) * frame.scale
@@ -524,7 +529,11 @@ class GameRenderer(context: Context) {
         canvas.scale(if (player.facing < 0) -1f else 1f, 1f)
         spriteDst.set(-frame.anchorX * scale, -frame.anchorY * scale,
             (bmp.width - frame.anchorX) * scale, (bmp.height - frame.anchorY) * scale)
-        if (frame.proceduralMotion && !frame.effectsBaked) {
+        if (frame.hairLayer != null && frame.clothLayer != null) {
+            drawSecondaryMotion(canvas, frame.copy(bitmap = frame.hairLayer), player, state, 1)
+            drawSecondaryMotion(canvas, frame.copy(bitmap = frame.clothLayer), player, state, 2)
+            drawSecondaryMotion(canvas, frame, player, state, 3)
+        } else if (frame.proceduralMotion && !frame.effectsBaked) {
             drawSecondaryMotion(canvas, frame, player, state)
         } else {
             canvas.drawBitmap(bmp, null, spriteDst, pixelPaint)
@@ -616,8 +625,8 @@ class GameRenderer(context: Context) {
             state == "parry_success" -> 1f - p.parrySuccessFlash / 0.35f
             else -> null
         }
-        val imported = (if (damageStage > 0) sprites.playerFrame("$loadout/damage_$damageStage", state, elapsed, fps, looping, progress) else null)
-            ?: sprites.playerFrame(loadout, state, elapsed, fps, looping, progress)
+        val authoredDamage = if (damageStage > 0) sprites.playerFrame("$loadout/damage_$damageStage", state, elapsed, fps, looping, progress) else null
+        val imported = authoredDamage ?: sprites.playerFrame(loadout, state, elapsed, fps, looping, progress)
             ?: when (state) {
                 "cute_idle", "low_hp_idle", "weak_idle" -> sprites.playerFrame(loadout, "idle", elapsed, 24f, true)
                 "walk", "crouch_walk" -> sprites.playerFrame(loadout, "run", elapsed, 30f, true)
@@ -628,7 +637,7 @@ class GameRenderer(context: Context) {
                 "charge" -> sprites.playerFrame(loadout, "idle", elapsed, 24f, true)
                 else -> null
             }
-        val frame = imported ?: run {
+        val baseFrame = imported ?: run {
             // Preserve the existing artwork as a fallback without fabricating extra frames.
             val legacy = when {
                 // Legacy attack/parry pictures contain a baked generic weapon/effect.
@@ -644,12 +653,8 @@ class GameRenderer(context: Context) {
             sprites.legacyPlayerFrame(legacy)
         }
 
-        // 4-Stage Dress Degradation visual tint (Heavy damage < 35% HP stains crimson!)
-        val filter = when {
-            p.hurtFlashTimer > 0f -> flashFilter
-            p.hp < p.maxHp * 0.35f -> dressHeavyFilter
-            else -> null
-        }
+        val frame = if (authoredDamage == null) sprites.wornFrame(baseFrame, damageStage) else baseFrame
+        val filter = if (p.hurtFlashTimer > 0f) flashFilter else null
         drawPlayerFrame(canvas, frame, p, filter, state)
 
         // Equipped Soul-Shaped Weapon visual

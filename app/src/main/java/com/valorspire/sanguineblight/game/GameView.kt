@@ -74,7 +74,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
 
         while (running) {
             val nowNs = System.nanoTime()
-            val frameDt = ((nowNs - lastTimeNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+            val rawIntervalNs = (nowNs - lastTimeNs).coerceAtLeast(0L)
+            val frameDt = (rawIntervalNs / 1_000_000_000f).coerceIn(0f, 0.05f)
             lastTimeNs = nowNs
             accumulator += frameDt
 
@@ -116,7 +117,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             // Nanosecond frame pacing: target 60 presented frames per second.
             // Simulation remains fixed at 60Hz, even when rendering overruns.
             val workNs = System.nanoTime() - nowNs
-            val intervalNs = (frameDt * 1_000_000_000).toLong()
+            val intervalNs = rawIntervalNs
             longestFrameNs = maxOf(longestFrameNs, intervalNs)
             if (intervalNs > 25_000_000L) slowFrames++
             val sampleNs = System.nanoTime() - sampleStart
